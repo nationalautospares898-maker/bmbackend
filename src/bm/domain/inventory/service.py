@@ -56,6 +56,18 @@ _INCREASING: frozenset[MovementReason] = frozenset(
     }
 )
 
+#: Reasons that mean the shop took a part **into** stock, as opposed to getting back
+#: something it had sold.
+_STOCKING: frozenset[MovementReason] = _INCREASING - {
+    MovementReason.SALE_CANCELLATION,
+    MovementReason.CUSTOMER_RETURN,
+}
+
+#: `source_type` of the pieces recorded because a brand-new item was being sold before
+#: anybody had counted it (`domain/stockentry/new_items.py`). They cover that sale and say
+#: nothing about what is on the shelf, so they do not make the item "stocked".
+COUNTER_SALE_SOURCE = "counter_sale"
+
 MIN_OVERRIDE_REASON_LENGTH = 10
 MIN_ADJUSTMENT_REASON_LENGTH = 3
 
@@ -430,6 +442,40 @@ class InventoryService:
         ).scalar_one_or_none()
         return value if value is not None else ZERO
 
+    def stocked_product_ids(self, ctx: AuthContext, product_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+        """Which of these the shop has ever taken into stock, read from the ledger."""
+        ctx.require(Permission.CATALOG_READ)
+        if not product_ids:
+            return set()
+        return set(
+            self._session.execute(
+                select(StockMovement.product_id)
+                .where(
+                    StockMovement.business_id == ctx.business_id,
+                    StockMovement.product_id.in_(product_ids),
+                    StockMovement.reason.in_([str(reason) for reason in _STOCKING]),
+                    StockMovement.source_type != COUNTER_SALE_SOURCE,
+                )
+                .distinct()
+            ).scalars()
+        )
+
+    def net_sold(self, ctx: AuthContext, product_ids: list[uuid.UUID]) -> dict[uuid.UUID, Decimal]:
+        """Pieces sold per product, less those that came back on a cancelled bill."""
+        ctx.require(Permission.CATALOG_READ)
+        rows = self._session.execute(
+            select(StockMovement.product_id, func.sum(StockMovement.quantity_delta))
+            .where(
+                StockMovement.business_id == ctx.business_id,
+                StockMovement.product_id.in_(product_ids),
+                StockMovement.reason.in_(
+                    [str(MovementReason.SALE), str(MovementReason.SALE_CANCELLATION)]
+                ),
+            )
+            .group_by(StockMovement.product_id)
+        ).all()
+        return {row[0]: -row[1] for row in rows}
+
     def balances(
         self,
         ctx: AuthContext,
@@ -464,6 +510,8 @@ class InventoryService:
             .where(
                 InventoryBalance.business_id == ctx.business_id,
                 InventoryBalance.branch_id == ctx.requires_branch,
+                # A deleted part keeps its balance, so that restoring it brings it back.
+                Product.is_active.is_(True),
             )
             .order_by(Product.name)
             .limit(min(limit, 200))

@@ -53,6 +53,11 @@ class ErrorCode(StrEnum):
     #: Feature A.6, 2026-11-10: one open physical stock count per branch at a time.
     STOCK_COUNT_ALREADY_OPEN = "STOCK_COUNT_ALREADY_OPEN"
 
+    # --- storage locations ---------------------------------------------------
+    #: Owner request, 2026-12-17: a godam, floor or rack may only be removed once it
+    #: is empty. Removing one that still holds racks or parts would orphan them.
+    LOCATION_NOT_EMPTY = "LOCATION_NOT_EMPTY"
+
     # --- credit --------------------------------------------------------------
     CREDIT_CUSTOMER_REQUIRED = "CREDIT_CUSTOMER_REQUIRED"
     CREDIT_LIMIT_EXCEEDED = "CREDIT_LIMIT_EXCEEDED"
@@ -325,6 +330,30 @@ class EmptySale(DomainError):
     code = ErrorCode.EMPTY_SALE
     status_code = 422
     message = "Add at least one item before completing the bill."
+
+
+# --- storage locations --------------------------------------------------------
+
+
+class LocationNotEmpty(DomainError):
+    """A godam, floor or rack still has something inside it.
+
+    `409` rather than `422`: the request is perfectly well-formed, and it is the state
+    of the shop that refuses it — the same shape as `ProductInactive` above.
+
+    `details` carries `child_count` and `item_count` so the screen can say *what* is
+    inside rather than only that something is. "Godam 1 still has 2 floors in it" tells
+    the owner what to do next; "cannot delete" does not.
+    """
+
+    code = ErrorCode.LOCATION_NOT_EMPTY
+    status_code = 409
+    message = "This place still has something in it."
+
+    def __init__(
+        self, *, child_count: int = 0, item_count: int = 0, message: str | None = None
+    ) -> None:
+        super().__init__(message, details={"child_count": child_count, "item_count": item_count})
 
 
 # --- credit -------------------------------------------------------------------

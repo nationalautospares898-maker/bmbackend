@@ -134,7 +134,9 @@ response schemas live in the generated OpenAPI document; the shapes below are th
 | `POST /products` | `catalog.create` **or** `catalog.write` | `Idempotency-Key` optional but honoured |
 | `PATCH /products/{id}` | `catalog.write` | Price change is audited with before/after |
 | `POST /products/{id}/aliases` · `DELETE /products/{id}/aliases/{alias_id}` | `catalog.write` | |
-| `POST /products/{id}:deactivate` | `catalog.write` | Never deletes (FR-CAT-009) |
+| `POST /products/{id}:deactivate` | `catalog.write` | The Stock screen's **Delete**. Never removes the row (FR-CAT-009): sets `is_active = false` and `deleted_at`. The balance, ledger and shelf are kept. Repeating it changes nothing, including the recovery window |
+| `GET /products/deleted` | `catalog.write` | `{items: [{product_id, name, sku, default_selling_price, quantity, deleted_at, days_left}], recovery_days}`. Only what can still be restored, most recently deleted first |
+| `POST /products/{id}:restore` | `catalog.write` | `204`. Undoes the deletion, writing no stock movement. `422` once `catalog.deleted_recovery_days` (default 10) has passed. Until then the name is held — `PRODUCT_INACTIVE` from the stock sheet and new items — and afterwards it can be used again. A part code or barcode stays reserved |
 | `GET /products/lookup-barcode?code=` | `catalog.read` | Exact match path (FR-CAT-007) |
 | `GET /brands` · `GET /categories` · `GET /units` | `catalog.read` | |
 
@@ -289,7 +291,7 @@ Permission `billing.sale.finalize`. **`Idempotency-Key` required.**
 | 409 | `DRAFT_ALREADY_FINALIZED` | `invoice: {...}` | Show the existing invoice — **do not create another** |
 | 409 | `IDEMPOTENCY_KEY_REUSE` | `conflicting_fingerprint` | Client bug; log and alert |
 | 409 | `IDEMPOTENT_REQUEST_IN_PROGRESS` | `retry_after_ms` | Retry same key with backoff (E-1/E-2) |
-| 409 | `PRODUCT_INACTIVE` | `lines: [...]` | Remove or reactivate (E-15) |
+| 409 | `PRODUCT_INACTIVE` | `lines: [...]` | Remove or restore (E-15) |
 | 422 | `TOTAL_MISMATCH` | `server_total`, `client_total` | Refresh draft; never override silently |
 | 422 | `VALIDATION_ERROR` | `fields: {...}` | Field-level messages |
 | 403 | `PERMISSION_DENIED` | `required_permission` | Explain, offer supervisor login |
@@ -373,6 +375,102 @@ invoice differs only in `payment.status`, `payment.outstanding` and `payment.due
 
 There is **no endpoint that writes `inventory_balances` directly.** Every change is a reasoned
 movement.
+
+### 3.5a Storage locations — where stock is kept (owner request, 2026-12-17)
+
+The shop as it physically is: **godam → rack → shelf**, exactly three deep. A product is
+*placed* on a **shelf**.
+
+> ⚠️ **Reshaped 2026-12-18.** The middle level was `floor` and the leaf was `rack`, with
+> parts placed on racks. The owner described the shop differently — *"when I click into a
+> particular godam, it should open racks, like R1: first row as a rack … inside the rack
+> we then have multiple shelves, arranged in columns and rows"* — so a **rack is now a row
+> of its godam** (named `Rack 1`, `Rack 2`; `sequence_no` *is* that row number) and a **shelf is
+> one cell of that rack's grid**. `floor` is gone and is refused with `422`. Migration
+> `0030` was reshaped in place rather than followed by a rename, in the belief that it had
+> not been applied to any database. **That was wrong:** the local `bm` database already had
+> the old shape and was repaired by hand on 2026-12-23. Check any other database at `0030`
+> or later for a missing `storage_locations.row_no` before deploying.
+
+> ⚠️ **No endpoint here moves stock, and none has a quantity field.** A placement records
+> **where** a part is kept, never **how many** are on that shelf — the owner's explicit
+> choice over per-shelf inventory (2026-12-17, unchanged by the reshape).
+> `inventory_balances` and `stock_movements` are untouched by this whole section, so
+> invariant 4 is not in play and no `Idempotency-Key` is required (invariant 9 lists the
+> endpoints that move money or stock; none of these does).
+>
+> `stock_quantity` in a shelf listing is therefore the product's **whole** ledger figure —
+> the same number `GET /inventory/balances` returns — and **not** a share of it. A part
+> may be placed on several shelves, and each shows that same whole figure.
+
+| Endpoint | Permission | Notes |
+|---|---|---|
+| `GET /locations` | `catalog.read` | The whole tree, parents before children, capped at 2000. One call: the client drills godam → rack → shelf locally |
+| `POST /locations` | `catalog.write` | `{kind, parent_id?, name?, note?, row_no?, column_no?}`. **`name` is normally omitted** — the server names it `Godam 3` / `Rack 2` / `R2S4` (rack number, then the shelf's own `sequence_no`, whichever square it is in — owner request, 2026-12-23). `row_no`/`column_no` apply to a **shelf only** (`422` otherwise); omit both and it goes **below the rack's last shelf**, in column 1. The application always omits them: a rack is one column of shelves (owner request, 2026-12-23) |
+| `PATCH /locations/{id}` | `catalog.write` | `{name}`. Never changes `sequence_no` or a shelf's cell, so the next sibling keeps its number |
+| `PUT /locations/{id}/position` | `catalog.write` | `{row_no, column_no}`. **Shelf only** — moves it within its own rack. A change of address only: the parts on it, their stock and their history are untouched. `422` for a godam or a rack, and `422` when the square is taken |
+| `PUT /locations/{id}/note` | `catalog.write` | `{note}`; `null` or `""` clears it |
+| `DELETE /locations/{id}` | `catalog.write` | `204`, or `409 LOCATION_NOT_EMPTY` with `child_count` + `item_count` |
+| `GET /locations/{id}/items?limit=` | `catalog.read` | Only a **shelf** holds items; a godam or a rack gives `422` |
+| `POST /locations/{id}/items` | `catalog.write` | `{product_id}`. **Idempotent** — placing a part already there is `204` and changes nothing. Also **resolves** any open `stock_placement` notification for that part |
+| `DELETE /locations/{id}/items/{product_id}` | `catalog.write` | Leaves the part, its stock and its history alone |
+| `GET /locations/unplaced?limit=` | `catalog.read` | Stocked parts on no shelf, so a client can never silently account for less than the shop |
+| `GET /locations/awaiting-placement?limit=` | `catalog.read` | **Narrower than `/unplaced`**: only the parts typed onto a bill at the counter that still have no address. Driven by the open `stock_placement` notifications, so this and the bell cannot disagree. Dismissing the bell does **not** empty it — dismissing is not resolving |
+| `GET /locations/for-product?product_id=` | `catalog.read` | Every shelf a part is kept on, each with its full path and its cell |
+
+`catalog.read`/`catalog.write` are **reused, not new** (`CLAUDE.md §8`): `catalog.write`
+already resolves to owner, manager and stock keeper, which is exactly who may rearrange a
+godam, and `inventory.adjust` would be the wrong name for a set of endpoints that adjust
+no quantity.
+
+The hierarchy is enforced in the **schema**, not only the service — a composite foreign
+key on `(id, kind)` plus `ck_storage_locations__hierarchy` — so a shelf under a godam is
+rejected by the database, as is a second shelf in one square
+(`uq_storage_locations__shelf_cell`, partial on `kind = 'shelf'`). `DATA-MODEL.md` and
+`infra/db/models/storage.py` carry the reasoning.
+
+#### 3.5b A part entered on a bill, and where it ends up (owner request, 2026-12-18)
+
+> *"When I'm entering the bill, let's say I don't have some item in the already presented
+> stock. When I enter a new item, it should directly be entered in the bill, and for that
+> moment, I should be able to print it. Later, when I come to the stock section, I should
+> get a notification that this is the particular stock you have entered at the time in the
+> bill."*
+
+> *2026-12-23:* "I don't want this popup … the new items should be visible in the stock as a
+> separate category … then give the option to add the items to the stock one by one."
+
+**Finalisation is unchanged.** Four endpoints surround it
+(`domain/stockentry/new_items.py`):
+
+| Endpoint | Permission | Notes |
+|---|---|---|
+| `POST /inventory/new-items` | `catalog.create` or `catalog.write` | `{name}` → `201 {product, awaiting_stock}`. Price `0` (unknown), no minimum, **no stock**, and a `stock_placement` notification. **Idempotent on the name**: an existing active product is returned, with `awaiting_stock: false` when it is an ordinary one. `PRODUCT_INACTIVE` for a deleted one that can still be restored |
+| `GET /inventory/new-items` | `catalog.read` | The waiting items: `{product_id, name, selling_price, quantity_sold, quantity}`, newest first |
+| `POST /inventory/new-items:prepare-sale` | `catalog.create` or `catalog.write` | `{lines: [{product_id, quantity, unit_price}]}` → `{prepared: [product_id]}`. Called after `INSUFFICIENT_STOCK`. **Lines that are not waiting items are ignored.** Sets a price that was never set and, with `inventory.adjust`, tops stock up **to** the quantity needed. No `Idempotency-Key`: repeating it changes nothing |
+| `POST /inventory/new-items/{id}:add-to-stock` | `catalog.write` + `inventory.adjust` | `Idempotency-Key` required. `{price, min_qty, stock_qty}`; `stock_qty` is **added**. `422` when the item is no longer waiting |
+
+An item is **waiting** while its `stock_placement` notification is open and the ledger holds
+no stock-increasing movement for it other than those with `source_type = counter_sale` —
+the pieces `prepare-sale` recorded. It is derived, not stored, so a purchase receipt or a
+sheet row ends the waiting as well.
+
+The pieces sold are recorded as an `adjustment_increase` rather than an oversell, because
+they were in the shop and only the ledger did not know. Invariant 5 is intact: a part that
+has ever been counted cannot be topped up this way.
+
+`POST /inventory/stock-entries` still accepts `source: counter`, which creates a part **with**
+stock and raises the same notification. The client no longer sends it.
+
+After `add-to-stock` the item sits in `GET /locations/awaiting-placement` until it has a
+shelf, at which point `POST /locations/{id}/items` resolves the notification. A waiting item
+is not on that list, and giving it a shelf early does not resolve anything.
+
+`stock_placement` is a new `notification_kind` (migration `0031`) carrying
+`entity_type: "product"` and the product's id. It is distinct from `stock_reminder`,
+which is a scheduled nudge to look at stock in general rather than a named part with a
+specific fix. Only placing the part writes `resolved`; the bell can only ever reach
+`dismissed`.
 
 ### 3.6 Customers
 
@@ -654,10 +752,19 @@ Every non-2xx response, without exception:
 `IMPORT_ALREADY_APPLIED` · `UNSUPPORTED_FILE_TYPE` · `FILE_TOO_LARGE` ·
 `TAX_CONFIG_INCOMPLETE` · `SYNC_CURSOR_EXPIRED` · `SYNC_BATCH_TOO_LARGE` ·
 `PRECONDITION_REQUIRED` · `SKIPPED_AFTER_EARLIER_FAILURE` · `CORRUPT_VERSION` ·
-`DRAFT_ALREADY_CANCELLED` · `INTERNAL_ERROR` · `SERVICE_UNAVAILABLE`
+`DRAFT_ALREADY_CANCELLED` · `INVOICE_VERSION_CONFLICT` · `INVOICE_NOT_EDITABLE` ·
+`EDIT_BELOW_PAID_TOTAL` · `LOCATION_NOT_EMPTY` · `INTERNAL_ERROR` · `SERVICE_UNAVAILABLE`
 
-**54 codes.** Adding a code requires updating this registry **and**
+**58 codes.** Adding a code requires updating this registry **and**
 `../../bmfrontend/docs/API-INTEGRATION.md §4`.
+
+> ⚠️ **Four were added to this list on 2026-12-17, and three of them had been missing.**
+> `INVOICE_VERSION_CONFLICT`, `INVOICE_NOT_EDITABLE` and `EDIT_BELOW_PAID_TOTAL` arrived
+> with the invoice-edit path (owner Decision A, 2026-11-07) and have been raised by
+> `domain/shared/errors.py` and handled by the client ever since; only this registry did
+> not say so, and it went on declaring itself complete at 54. `LOCATION_NOT_EMPTY` is
+> genuinely new (storage locations, 2026-12-17). The enum, the client's union and this
+> list now agree at 58 — a count a script can check rather than a number to trust.
 
 #### 4.2a Codes added in Phase 2 closure (audit finding CF-3)
 

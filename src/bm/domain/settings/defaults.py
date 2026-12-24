@@ -37,6 +37,7 @@ class SettingKey(StrEnum):
     SALES_ROUNDING_MODE = "sales.rounding_mode"
     SALES_ROUND_GRAND_TOTAL_TO_RUPEE = "sales.round_grand_total_to_rupee"
     RETURNS_WINDOW_DAYS = "returns.window_days"
+    CATALOG_DELETED_RECOVERY_DAYS = "catalog.deleted_recovery_days"
     CREDIT_DEFAULT_TERMS_DAYS = "credit.default_terms_days"
     CREDIT_ENFORCE_LIMIT = "credit.enforce_limit"
     DISCOUNT_CASHIER_MAX_PERCENT = "discount.cashier_max_percent"
@@ -146,6 +147,14 @@ SPECS: dict[SettingKey, SettingSpec] = {
         default=30,
         description="Window in which a customer return may be recorded.",
         minimum=0,
+        maximum=365,
+    ),
+    SettingKey.CATALOG_DELETED_RECOVERY_DAYS: SettingSpec(
+        key=SettingKey.CATALOG_DELETED_RECOVERY_DAYS,
+        value_type=ValueType.INTEGER,
+        default=10,
+        description="How long a deleted stock item can still be brought back.",
+        minimum=1,
         maximum=365,
     ),
     SettingKey.CREDIT_DEFAULT_TERMS_DAYS: SettingSpec(

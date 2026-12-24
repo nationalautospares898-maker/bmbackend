@@ -223,6 +223,7 @@ class StockCountService:
                          ON sci.stock_count_session_id = :session_id
                         AND sci.product_id = ib.product_id
                  WHERE ib.business_id = :business_id AND ib.branch_id = :branch_id
+                   AND p.is_active
                  ORDER BY p.name
                 """
             ),

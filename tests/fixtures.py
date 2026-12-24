@@ -233,6 +233,11 @@ BUSINESS_DATA_TABLES = (
     # Reference data, but still business-scoped: a leftover row holds a RESTRICT
     # foreign key on `businesses` and makes the next test's teardown fail.
     "mechanics",
+    # Storage locations (migration `0030`). Placements hold RESTRICT keys on both
+    # `products` and a rack, so they go before either; the tree itself only has to
+    # precede `businesses`, and its self-key is NO ACTION so one DELETE clears it.
+    "product_placements",
+    "storage_locations",
     "product_prices",
     "product_aliases",
     "products",

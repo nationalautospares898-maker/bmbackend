@@ -19,7 +19,7 @@ from pydantic import Field
 
 from bm.api.deps import CurrentContext, ReadSession, WriteSession, require, require_any
 from bm.api.v1.schemas.common import ResponseModel, StrictModel
-from bm.api.v1.schemas.responses import ProductOut, ProductSearchOut
+from bm.api.v1.schemas.responses import DeletedProductsOut, ProductOut, ProductSearchOut
 from bm.domain.auth.permissions import Permission
 from bm.domain.catalog.service import (
     DEFAULT_SEARCH_LIMIT,
@@ -80,7 +80,7 @@ class NamedOut(ResponseModel):
 # --- serialisation ------------------------------------------------------------
 
 
-def _product_dict(view: ProductView, *, as_of: str, may_see_cost: bool) -> dict[str, Any]:
+def product_dict(view: ProductView, *, as_of: str, may_see_cost: bool) -> dict[str, Any]:
     """Build the response dict, **dropping** `cost_price` when not permitted.
 
     Omission rather than null is the requirement: a nulled field invites a client to
@@ -112,7 +112,7 @@ def _product_dict(view: ProductView, *, as_of: str, may_see_cost: bool) -> dict[
     return payload
 
 
-def _as_of() -> str:
+def stock_as_of() -> str:
     from datetime import UTC, datetime
 
     return datetime.now(UTC).isoformat()
@@ -134,10 +134,10 @@ def search_products(
     views = CatalogService(session).search(
         ctx, query=query, limit=limit, include_inactive=include_inactive
     )
-    as_of = _as_of()
+    as_of = stock_as_of()
     may_see_cost = ctx.has(Permission.CATALOG_COST_READ)
     return {
-        "items": [_product_dict(v, as_of=as_of, may_see_cost=may_see_cost) for v in views],
+        "items": [product_dict(v, as_of=as_of, may_see_cost=may_see_cost) for v in views],
         "page": {"next_cursor": None, "has_more": False, "limit": limit},
     }
 
@@ -149,7 +149,34 @@ def lookup_barcode(
     code: Annotated[str, Query(min_length=1, max_length=64)],
 ) -> dict[str, Any]:
     view = CatalogService(session).lookup_barcode(ctx, code)
-    return _product_dict(view, as_of=_as_of(), may_see_cost=ctx.has(Permission.CATALOG_COST_READ))
+    return product_dict(
+        view, as_of=stock_as_of(), may_see_cost=ctx.has(Permission.CATALOG_COST_READ)
+    )
+
+
+# Declared before `/products/{product_id}`, which would otherwise claim the path.
+@router.get("/products/deleted", responses={200: {"model": DeletedProductsOut}})
+def list_deleted_products(
+    session: ReadSession,
+    ctx: Annotated[CurrentContext, Depends(require(Permission.CATALOG_WRITE))],
+) -> dict[str, Any]:
+    """Items that can still be restored, most recently deleted first."""
+    service = CatalogService(session)
+    return {
+        "items": [
+            {
+                "product_id": str(row.id),
+                "name": row.name,
+                "sku": row.sku,
+                "default_selling_price": format(row.default_selling_price, "f"),
+                "quantity": format(row.quantity, "f"),
+                "deleted_at": row.deleted_at.isoformat(),
+                "days_left": row.days_left,
+            }
+            for row in service.deleted(ctx)
+        ],
+        "recovery_days": service.recovery_days(ctx),
+    }
 
 
 @router.get("/products/{product_id}", responses={200: {"model": ProductOut}})
@@ -159,7 +186,9 @@ def get_product(
     ctx: Annotated[CurrentContext, Depends(require(Permission.CATALOG_READ))],
 ) -> dict[str, Any]:
     view = CatalogService(session).get(ctx, product_id)
-    return _product_dict(view, as_of=_as_of(), may_see_cost=ctx.has(Permission.CATALOG_COST_READ))
+    return product_dict(
+        view, as_of=stock_as_of(), may_see_cost=ctx.has(Permission.CATALOG_COST_READ)
+    )
 
 
 @router.post(
@@ -194,7 +223,9 @@ def create_product(
         hsn_code=body.hsn_code,
         product_id=body.id,
     )
-    return _product_dict(view, as_of=_as_of(), may_see_cost=ctx.has(Permission.CATALOG_COST_READ))
+    return product_dict(
+        view, as_of=stock_as_of(), may_see_cost=ctx.has(Permission.CATALOG_COST_READ)
+    )
 
 
 @router.patch("/products/{product_id}", responses={200: {"model": ProductOut}})
@@ -218,7 +249,9 @@ def update_product(
         brand=body.brand,
         category=body.category,
     )
-    return _product_dict(view, as_of=_as_of(), may_see_cost=ctx.has(Permission.CATALOG_COST_READ))
+    return product_dict(
+        view, as_of=stock_as_of(), may_see_cost=ctx.has(Permission.CATALOG_COST_READ)
+    )
 
 
 @router.post("/products/{product_id}:deactivate", status_code=status.HTTP_204_NO_CONTENT)
@@ -227,8 +260,20 @@ def deactivate_product(
     session: WriteSession,
     ctx: Annotated[CurrentContext, Depends(require(Permission.CATALOG_WRITE))],
 ) -> None:
-    """Never deletes (FR-CAT-009)."""
+    """The Stock screen's *Delete*. The row is never removed (FR-CAT-009), and repeating
+    it changes nothing."""
     CatalogService(session).deactivate(ctx, product_id)
+
+
+@router.post("/products/{product_id}:restore", status_code=status.HTTP_204_NO_CONTENT)
+def restore_product(
+    product_id: uuid.UUID,
+    session: WriteSession,
+    ctx: Annotated[CurrentContext, Depends(require(Permission.CATALOG_WRITE))],
+) -> None:
+    """Bring a deleted item back with its count and its shelf. `422` once the recovery
+    window has passed."""
+    CatalogService(session).restore(ctx, product_id)
 
 
 @router.post("/products/{product_id}/aliases", status_code=status.HTTP_201_CREATED)

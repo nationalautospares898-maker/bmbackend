@@ -210,6 +210,9 @@ class Product(Base):
     reorder_level: Mapped[Decimal | None] = mapped_column(QUANTITY, nullable=True)
 
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    #: When it was deleted from the Stock screen; `NULL` again once restored. The row
+    #: itself is never removed (FR-CAT-009).
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     #: name + sku + brand + aliases, normalised; maintained by the application.
     search_text: Mapped[str] = mapped_column(Text, nullable=False)
     #: Periodically refreshed; a stable tie-break for search ranking.
@@ -220,6 +223,9 @@ class Product(Base):
 
     __table_args__ = (
         CheckConstraint("default_selling_price >= 0", name="ck_products__price_nonneg"),
+        CheckConstraint(
+            "deleted_at IS NULL OR NOT is_active", name="ck_products__deleted_is_inactive"
+        ),
         Index(
             "uq_products__business_sku",
             "business_id",

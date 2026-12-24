@@ -820,6 +820,63 @@ class StockEntriesOut(Out):
     as_of: datetime
 
 
+class NewItemOut(Out):
+    """A part just created on a bill."""
+
+    product: ProductOut
+    #: `false` when the name already belonged to an ordinary product, which is returned
+    #: instead of creating a twin.
+    awaiting_stock: bool
+
+
+class WaitingItemOut(Out):
+    """Created while billing and not added to stock yet."""
+
+    product_id: uuid.UUID
+    name: str
+    #: `0` until a price has been typed on a bill.
+    selling_price: MoneyStr
+    #: Sold on bills so far, less cancelled ones.
+    quantity_sold: QuantityStr
+    quantity: QuantityStr
+
+
+class NewItemsOut(Out):
+    items: list[WaitingItemOut]
+    as_of: datetime
+
+
+class NewItemsPreparedOut(Out):
+    #: The products made ready. Empty means retrying the bill would change nothing.
+    prepared: list[uuid.UUID]
+
+
+class NewItemAddedOut(Out):
+    product_id: uuid.UUID
+    quantity_added: QuantityStr
+    quantity_after: QuantityStr
+
+
+class DeletedProductOut(Out):
+    """Deleted from the stock list and still recoverable."""
+
+    product_id: uuid.UUID
+    name: str
+    sku: str | None = None
+    default_selling_price: MoneyStr
+    #: What the ledger still holds for it, and what restoring brings back.
+    quantity: QuantityStr
+    deleted_at: datetime
+    #: Rounded up, so it is never `0` for an item that can still be restored.
+    days_left: int
+
+
+class DeletedProductsOut(Out):
+    items: list[DeletedProductOut]
+    #: `catalog.deleted_recovery_days`.
+    recovery_days: int
+
+
 class SupplierOut(Out):
     id: uuid.UUID
     name: str
@@ -1092,6 +1149,85 @@ class OrderOut(Out):
 
 class OrderListOut(Out):
     items: list[OrderOut]
+
+
+# --- storage locations (godam -> rack -> shelf) --------------------------------
+
+
+class LocationOut(Out):
+    """One godam, rack or shelf.
+
+    Flat, with `parent_id`, rather than nested children: the tree is three deep, the
+    client assembles it in one pass, and a nested shape would make "rename this shelf"
+    a different response type from "rename this godam".
+    """
+
+    id: uuid.UUID
+    #: `godam`, `rack` or `shelf`.
+    kind: str
+    #: `null` for a godam, which sits at the top of the tree.
+    parent_id: uuid.UUID | None = None
+    name: str
+    #: Position among its siblings, and the number the default name was built from.
+    #: Never reused, so it does not follow from the current name. For a rack this is
+    #: also the godam row it occupies — `Rack 1` is the first row.
+    sequence_no: int
+    #: The shelf's cell in its rack's grid, counted from one. **Both are `null` for a
+    #: godam and for a rack**, which occupy no cell.
+    row_no: int | None = None
+    column_no: int | None = None
+    #: The owner's own reminder of which place this is. `null` when none is set.
+    note: str | None = None
+    #: Direct children — racks in this godam, shelves on this rack. `0` for a shelf.
+    child_count: int
+    #: Parts placed at or below here; for a godam, across every shelf beneath it.
+    item_count: int
+
+
+class LocationListOut(Out):
+    items: list[LocationOut]
+
+
+class PlacedProductOut(Out):
+    """A part kept on a shelf.
+
+    ⚠️ `stock_quantity` is the product's **whole** stock figure from the ledger, not a
+    per-shelf count — this system records *where* a part is kept, never *how many are on
+    that shelf* (owner decision, 2026-12-17). The same number appears on the Stock list.
+    """
+
+    product_id: uuid.UUID
+    name: str
+    sku: str | None = None
+    stock_quantity: QuantityStr
+    #: `null` when no minimum is set, which is not a minimum of zero.
+    reorder_level: QuantityStr | None = None
+    #: How many shelves this part is on in total, so a shelf view can say "also kept
+    #: elsewhere" instead of implying this is the only place.
+    placement_count: int
+
+
+class PlacedProductListOut(Out):
+    items: list[PlacedProductOut]
+    page: Page
+
+
+class PlacementPathOut(Out):
+    """Where one part is kept, each level named: `Godam 1 > Rack 2 > R2S3`."""
+
+    shelf_id: uuid.UUID
+    shelf_name: str
+    #: The shelf's cell, so the address can be printed without re-reading the tree.
+    row_no: int
+    column_no: int
+    rack_id: uuid.UUID
+    rack_name: str
+    godam_id: uuid.UUID
+    godam_name: str
+
+
+class PlacementPathListOut(Out):
+    items: list[PlacementPathOut]
 
 
 # --- errors -------------------------------------------------------------------

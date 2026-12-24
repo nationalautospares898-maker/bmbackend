@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from bm.infra.db.models.catalog import Brand, Category, Product, ProductAlias, Unit
@@ -51,6 +52,17 @@ class ProductRow:
     branch_quantity: Decimal | None = None
     match_kind: str | None = None
     match_score: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DeletedProductRow:
+    id: uuid.UUID
+    name: str
+    sku: str | None
+    default_selling_price: Decimal
+    quantity: Decimal
+    deleted_at: datetime
+    days_left: int
 
 
 #: Tiered ranking from `ARCHITECTURE.md §8`. Exact SKU beats a SKU prefix, which beats a
@@ -509,7 +521,7 @@ class CatalogRepository:
         ).scalar_one_or_none()
 
     def find_by_normalized_name(
-        self, business_id: uuid.UUID, normalized_name: str
+        self, business_id: uuid.UUID, normalized_name: str, *, recovery_days: int
     ) -> list[tuple[uuid.UUID, str, bool]]:
         """Every product whose normalised name matches **exactly**, with its active flag.
 
@@ -521,12 +533,19 @@ class CatalogRepository:
 
         Ordered by `created_at` so the candidate list a user is asked to choose between
         is stable between requests.
+
+        A product deleted longer ago than `recovery_days` is left out: it can no longer be
+        brought back, so it must not keep its name from being used again.
         """
         rows = self._session.execute(
             select(Product.id, Product.name, Product.is_active)
             .where(
                 Product.business_id == business_id,
                 Product.normalized_name == normalized_name,
+                or_(
+                    Product.deleted_at.is_(None),
+                    Product.deleted_at > func.now() - timedelta(days=recovery_days),
+                ),
             )
             .order_by(Product.created_at, Product.id)
         ).all()
@@ -610,15 +629,86 @@ class CatalogRepository:
         return results[:limit]
 
     def deactivate_product(self, product_id: uuid.UUID, business_id: uuid.UUID) -> bool:
+        """`False` when there was nothing active to delete, so a repeat cannot restart
+        the recovery window."""
         return bool(
             rows_affected(
                 self._session.execute(
                     update(Product)
-                    .where(Product.id == product_id, Product.business_id == business_id)
-                    .values(is_active=False)
+                    .where(
+                        Product.id == product_id,
+                        Product.business_id == business_id,
+                        Product.is_active.is_(True),
+                    )
+                    .values(is_active=False, deleted_at=func.now())
                 )
             )
         )
+
+    def restore_product(
+        self, product_id: uuid.UUID, business_id: uuid.UUID, *, recovery_days: int
+    ) -> bool:
+        """`False` when it is not deleted, or was deleted longer ago than that."""
+        return bool(
+            rows_affected(
+                self._session.execute(
+                    update(Product)
+                    .where(
+                        Product.id == product_id,
+                        Product.business_id == business_id,
+                        Product.deleted_at > func.now() - timedelta(days=recovery_days),
+                    )
+                    .values(is_active=True, deleted_at=None)
+                )
+            )
+        )
+
+    def deleted_products(
+        self,
+        business_id: uuid.UUID,
+        *,
+        branch_id: uuid.UUID | None,
+        recovery_days: int,
+        limit: int,
+    ) -> list[DeletedProductRow]:
+        """Still recoverable, most recently deleted first."""
+        remaining = Product.deleted_at + timedelta(days=recovery_days) - func.now()
+        rows = self._session.execute(
+            select(
+                Product.id,
+                Product.name,
+                Product.sku,
+                Product.default_selling_price,
+                func.coalesce(InventoryBalance.quantity, 0),
+                Product.deleted_at,
+                # Rounded up: the last hours still count as a day, never as "0 days left"
+                # beside a button that works.
+                func.ceil(func.extract("epoch", remaining) / 86400),
+            )
+            .outerjoin(
+                InventoryBalance,
+                (InventoryBalance.product_id == Product.id)
+                & (InventoryBalance.branch_id == branch_id),
+            )
+            .where(
+                Product.business_id == business_id,
+                Product.deleted_at > func.now() - timedelta(days=recovery_days),
+            )
+            .order_by(Product.deleted_at.desc(), Product.id)
+            .limit(limit)
+        ).all()
+        return [
+            DeletedProductRow(
+                id=r[0],
+                name=r[1],
+                sku=r[2],
+                default_selling_price=r[3],
+                quantity=r[4],
+                deleted_at=r[5],
+                days_left=int(r[6]),
+            )
+            for r in rows
+        ]
 
     # --- aliases --------------------------------------------------------------
 

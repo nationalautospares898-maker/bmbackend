@@ -74,6 +74,7 @@ from bm.infra.db.models.sales import (
     InvoiceSeries,
     PrintLog,
 )
+from bm.infra.db.models.storage import ProductPlacement, StorageLocation
 from bm.infra.db.models.tenancy import Branch, Business, Counter, Setting
 
 __all__ = [
@@ -114,6 +115,7 @@ __all__ = [
     "PrintLog",
     "Product",
     "ProductAlias",
+    "ProductPlacement",
     "ProductPrice",
     "Purchase",
     "PurchaseItem",
@@ -128,6 +130,7 @@ __all__ = [
     "StockCountItem",
     "StockCountSession",
     "StockMovement",
+    "StorageLocation",
     "Supplier",
     "SyncOperation",
     "TaxConfigVersion",

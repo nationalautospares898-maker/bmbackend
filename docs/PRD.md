@@ -287,7 +287,7 @@ Priority: **P0** = required for go-live, **P1** = required within 3 months, **P2
 | FR-CAT-006 | P0 | Search must tolerate case, accents, extra spaces, and common separators in part numbers (`JK-123`, `jk 123`, `jk123` all match). |
 | FR-CAT-007 | P1 | Barcode/scanner input is accepted by the same search endpoint via an exact-barcode lookup path; `barcode` is a distinct indexed field. |
 | FR-CAT-008 | P0 | SKU is unique per business when present. Creating a duplicate SKU is rejected with the conflicting product identified. |
-| FR-CAT-009 | P1 | Products can be deactivated but never hard-deleted once referenced by a sale, purchase or stock movement. |
+| FR-CAT-009 | P1 | Products can be deactivated but never hard-deleted once referenced by a sale, purchase or stock movement. *(2026-12-24, owner request)* A deleted item can be restored for 10 days, with its stock and shelf. |
 | FR-CAT-010 | P2 | Price history is retained with effective dates; an invoice always references its own snapshot, not the history table. |
 
 ### 6.4 Draft bills (`FR-DRAFT`)

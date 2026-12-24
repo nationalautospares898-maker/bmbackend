@@ -7,7 +7,10 @@ Two rules here are security controls rather than conveniences:
   a margin should be; an absent field cannot be rendered at all.
 * **A product is deactivated, never deleted** (FR-CAT-009). It is referenced by every
   invoice line that ever sold it, so deleting it would orphan the history those lines
-  explain.
+  explain. The Stock screen's *Delete* is this: the part disappears from every list,
+  keeps its ledger, its count and its shelf, and `restore` puts all of it back while
+  `catalog.deleted_recovery_days` lasts (owner request, 2026-12-24). After that it can no
+  longer be restored and its name is free to use again.
 """
 
 from __future__ import annotations
@@ -22,6 +25,9 @@ from sqlalchemy.orm import Session
 from bm.domain.audit import service as audit
 from bm.domain.audit.service import AuditAction
 from bm.domain.auth.permissions import Permission
+from bm.domain.notifications import low_stock
+from bm.domain.settings.defaults import SettingKey
+from bm.domain.settings.service import SettingsService
 from bm.domain.shared.context import AuthContext
 from bm.domain.shared.errors import (
     DuplicateBarcode,
@@ -36,7 +42,12 @@ from bm.domain.shared.normalize import (
     normalize_sku,
 )
 from bm.domain.shared.quantity import UnitSpec
-from bm.infra.db.repositories.catalog import CatalogRepository, ProductRow, UnitRow
+from bm.infra.db.repositories.catalog import (
+    CatalogRepository,
+    DeletedProductRow,
+    ProductRow,
+    UnitRow,
+)
 
 #: Hard caps so a client asking for 10 000 rows gets the maximum, not a table scan.
 MAX_SEARCH_LIMIT = 50
@@ -45,6 +56,9 @@ DEFAULT_SEARCH_LIMIT = 20
 #: FR-CAT-003: search answers from the **first** character. This is the behaviour that
 #: makes keyboard-only billing possible, so the minimum is 1, not 3.
 MIN_QUERY_LENGTH = 1
+
+#: Deleted items listed for recovery. The window bounds it long before this does.
+MAX_DELETED = 200
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +231,9 @@ class CatalogService:
         clean = name.strip()
         if not clean:
             return []
-        return self._repo.find_by_normalized_name(ctx.business_id, normalize_name(clean))
+        return self._repo.find_by_normalized_name(
+            ctx.business_id, normalize_name(clean), recovery_days=self.recovery_days(ctx)
+        )
 
     def lookup_barcode(self, ctx: AuthContext, code: str) -> ProductView:
         ctx.require(Permission.CATALOG_READ)
@@ -452,18 +468,94 @@ class CatalogService:
         )
         return self.get(ctx, product_id)
 
+    def set_first_price(self, ctx: AuthContext, product_id: uuid.UUID, price: Decimal) -> bool:
+        """Give a product its price **if it has never had one**. `True` when it was set.
+
+        For an item created on a bill with no price (`domain/stockentry/new_items.py`): the
+        cashier who may create it may also say what it costs, once. Changing a price that
+        exists remains `update_product` and `catalog.write`.
+        """
+        if not (ctx.has(Permission.CATALOG_CREATE) or ctx.has(Permission.CATALOG_WRITE)):
+            ctx.require(Permission.CATALOG_CREATE)
+        before = self._repo.get_product(product_id, ctx.business_id)
+        if before is None:
+            raise NotFound("That product does not exist.")
+        if before.default_selling_price != 0:
+            return False
+        clean = assert_not_negative(
+            assert_scale_within(price, max_places=4, field_name="unit_price"),
+            field_name="unit_price",
+        )
+        self._repo.update_product(product_id, ctx.business_id, {"default_selling_price": clean})
+        audit.record_for(
+            self._session,
+            ctx,
+            action=AuditAction.PRODUCT_PRICE_OVERRIDDEN,
+            entity_type="product",
+            entity_id=product_id,
+            reason="First price, typed on a bill",
+            before={"name": before.name, "price": str(before.default_selling_price)},
+            after={"name": before.name, "price": str(clean)},
+        )
+        return True
+
     def deactivate(self, ctx: AuthContext, product_id: uuid.UUID) -> None:
         """Never deletes (FR-CAT-009). A product is referenced by every invoice line
         that ever sold it."""
         ctx.require(Permission.CATALOG_WRITE)
-        if not self._repo.deactivate_product(product_id, ctx.business_id):
+        before = self._repo.get_product(product_id, ctx.business_id)
+        if before is None:
             raise NotFound("That product does not exist.")
+        if not self._repo.deactivate_product(product_id, ctx.business_id):
+            # Already deleted: a double-click, or two people. The first one counts.
+            return
+        self._activity_changed(ctx, product_id, AuditAction.PRODUCT_DEACTIVATED, before.name)
+
+    def recovery_days(self, ctx: AuthContext) -> int:
+        return int(
+            SettingsService(self._session).get(
+                ctx.business_id, ctx.branch_id, SettingKey.CATALOG_DELETED_RECOVERY_DAYS
+            )
+        )
+
+    def deleted(self, ctx: AuthContext) -> list[DeletedProductRow]:
+        """What `restore` would still accept, most recently deleted first."""
+        ctx.require(Permission.CATALOG_WRITE)
+        return self._repo.deleted_products(
+            ctx.business_id,
+            branch_id=ctx.branch_id,
+            recovery_days=self.recovery_days(ctx),
+            limit=MAX_DELETED,
+        )
+
+    def restore(self, ctx: AuthContext, product_id: uuid.UUID) -> None:
+        """Undo `deactivate`. The count and the shelf come back because they never left."""
+        ctx.require(Permission.CATALOG_WRITE)
+        before = self._repo.get_product(product_id, ctx.business_id)
+        if before is None:
+            raise NotFound("That product does not exist.")
+        if before.is_active:
+            return
+        if not self._repo.restore_product(
+            product_id, ctx.business_id, recovery_days=self.recovery_days(ctx)
+        ):
+            raise ValidationFailed(
+                {"product_id": f"{before.name} was deleted too long ago to bring back."}
+            )
+        self._activity_changed(ctx, product_id, AuditAction.PRODUCT_RESTORED, before.name)
+
+    def _activity_changed(
+        self, ctx: AuthContext, product_id: uuid.UUID, action: AuditAction, name: str
+    ) -> None:
+        # A deleted part is not "running low", and a restored one may be.
+        low_stock.sync_for_products(self._session, ctx.business_id, [product_id])
         audit.record_for(
             self._session,
             ctx,
-            action=AuditAction.PRODUCT_DEACTIVATED,
+            action=action,
             entity_type="product",
             entity_id=product_id,
+            after={"name": name},
         )
 
     # --- aliases --------------------------------------------------------------

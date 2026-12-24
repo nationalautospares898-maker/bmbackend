@@ -35,7 +35,7 @@ from bm.domain.auth.permissions import Permission
 from bm.domain.inventory.service import InventoryService
 from bm.domain.inventory.stock_count import StockCountService
 from bm.domain.shared.money import parse_decimal
-from bm.domain.stockentry.service import StockEntryInput, StockEntryService
+from bm.domain.stockentry.service import EntrySource, StockEntryInput, StockEntryService
 from bm.domain.sync.idempotency import IdempotencyService
 
 router = APIRouter(prefix="/inventory", tags=["inventory"])
@@ -68,6 +68,16 @@ class StockEntryRow(StrictModel):
 
 class StockEntryRequest(StrictModel):
     entries: list[StockEntryRow] = Field(min_length=1, max_length=200)
+    #: Where the rows were typed — `sheet` (the Stock area's four-column sheet, the
+    #: default) or `counter` (a part the cashier added mid-bill because the shop had
+    #: never stocked it).
+    #:
+    #: **It changes no stock arithmetic.** There is one stock-entry engine and both
+    #: sources run through it identically. What `counter` additionally does is raise a
+    #: `stock_placement` notification for each *newly created* part, because that part is
+    #: now stocked and on no shelf, and the owner asked to be shown it later rather than
+    #: being held up at the counter. See `domain/stockentry/service.py: EntrySource`.
+    source: str = Field(default=EntrySource.SHEET)
 
 
 @router.get("/balances", responses={200: {"model": StockBalancesOut}})
@@ -288,6 +298,7 @@ def create_stock_entries(
             )
             for row in body.entries
         ],
+        source=body.source,
     )
     payload = {
         "items": [

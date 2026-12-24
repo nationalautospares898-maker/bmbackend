@@ -24,6 +24,7 @@ _ROUTER_MODULES: tuple[str, ...] = (
     "settings",  # M4 — business rules the owner can change without a deploy
     "catalog",  # M5 — products, aliases, search
     "inventory",  # M6 — balances, ledger, adjustments, reconciliation
+    "new_items",  # Items created while billing (owner request, 2026-12-23)
     "customers",  # M7
     "mechanics",  # M27 - the reusable mechanic list the billing screen suggests from
     "drafts",  # M8
@@ -37,4 +38,7 @@ _ROUTER_MODULES: tuple[str, ...] = (
     "notifications",  # M26 — in-app notices and the alerting status
     "reminders",  # Feature A.5 — scheduled reminders the owner can see and change
     "orders",  # Feature B — Chitti orders
+    "locations",  # Storage godam -> rack -> shelf (owner request, 2026-12-17;
+    #               reshaped 2026-12-18). Where a part is kept, never how many —
+    #               see the module docstring.
 )

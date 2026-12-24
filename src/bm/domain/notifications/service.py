@@ -138,6 +138,50 @@ def notify_once(
     return notification_id if rows_affected(result) else None
 
 
+def unresolved_entity_ids(
+    session: Session,
+    *,
+    business_id: uuid.UUID,
+    kind: NotificationKind,
+    entity_type: str,
+    limit: int,
+) -> list[uuid.UUID]:
+    """The entities of one kind whose condition is still open, newest first.
+
+    Exists so another module can ask "which products are still waiting?" without reading
+    `notifications` itself — this module owns that table (`CLAUDE.md §4`), and a join
+    written elsewhere would be a second place that has to know what "still waiting" means.
+
+    **`status <> 'resolved'`, not `status = 'active'`**, and the difference is the whole
+    point of the lifecycle. A dismissed notice means the person stopped wanting to see the
+    *reminder*; it does not mean the underlying thing was fixed. For an unplaced part that
+    distinction is the difference between a tidy bell and a part nobody can find, so the
+    Stock area keeps listing it until somebody actually gives it a shelf.
+    """
+    rows = session.execute(
+        text(
+            """
+            SELECT entity_id
+              FROM notifications
+             WHERE business_id = :business_id
+               AND kind = :kind
+               AND entity_type = :entity_type
+               AND entity_id IS NOT NULL
+               AND status <> 'resolved'
+             ORDER BY created_at DESC
+             LIMIT :limit
+            """
+        ),
+        {
+            "business_id": business_id,
+            "kind": kind.value,
+            "entity_type": entity_type,
+            "limit": limit,
+        },
+    ).all()
+    return [row.entity_id for row in rows]
+
+
 def resolve_for_entity(
     session: Session, *, business_id: uuid.UUID, kind: NotificationKind, entity_id: uuid.UUID
 ) -> None:
@@ -201,15 +245,20 @@ def active_for(ctx: AuthContext, session: Session, *, limit: int = 50) -> list[N
     No permission beyond being signed in: these are notices about the caller's own
     business, and gating "stock has run out" behind a reports permission would mean the
     person at the counter is the one person who cannot be told.
+
+    A prompt to add or shelve a part that has since been deleted is held back rather than
+    resolved: nobody answered it, and restoring the part makes it a fair question again.
     """
     rows = session.execute(
         text(
             """
             SELECT id, kind, severity, title, body, created_at, status, entity_type,
                    entity_id, read_at
-              FROM notifications
+              FROM notifications n
              WHERE business_id = :business_id
                AND (status = 'active' OR (status = 'snoozed' AND snoozed_until <= now()))
+               AND NOT (kind = 'stock_placement' AND EXISTS (
+                     SELECT 1 FROM products p WHERE p.id = n.entity_id AND NOT p.is_active))
              ORDER BY
                CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,
                created_at DESC

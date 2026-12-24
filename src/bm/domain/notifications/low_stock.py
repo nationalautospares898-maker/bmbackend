@@ -94,6 +94,7 @@ _LOW_ROWS_SQL = text(
       JOIN products p ON p.id = ib.product_id
      WHERE ib.business_id = :business_id
        AND ib.product_id = ANY(:product_ids)
+       AND p.is_active
        AND p.reorder_level IS NOT NULL
        AND ib.quantity <= p.reorder_level
      ORDER BY ib.quantity ASC
@@ -219,6 +220,7 @@ def scan_business(session: Session, business_id: uuid.UUID) -> dict[str, int]:
               FROM inventory_balances ib
               JOIN products p ON p.id = ib.product_id
              WHERE ib.business_id = :business_id
+               AND p.is_active
                AND p.reorder_level IS NOT NULL
                AND ib.quantity <= p.reorder_level
              ORDER BY ib.quantity ASC

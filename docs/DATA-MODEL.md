@@ -139,6 +139,7 @@ Documented defaults (applied in code, not rows, so an unset key is never ambiguo
 | `drafts.max_open_per_counter` | 20 | FR-DRAFT-002 |
 | `drafts.stale_days` | 7 | FR-DRAFT-009 |
 | `drafts.retention_days` | 180 | ARCHITECTURE §11 |
+| `catalog.deleted_recovery_days` | 10 | Owner request 2026-12-24 — how long a deleted item can be restored |
 | `sales.cancel_window_hours` | 24 | FR-SALE-011 |
 | `sales.rounding_mode` | `line_half_up` | Q-MONEY-1 |
 | `sales.round_grand_total_to_rupee` | false | Q-MONEY-1 |
@@ -216,6 +217,7 @@ false · `decimal_places` smallint NN default 0 `CHECK (decimal_places BETWEEN 0
 | `last_cost_price` | NUMERIC(14,4) NULL | Visible only with `catalog.cost.read` |
 | `reorder_level` | NUMERIC(14,3) NULL | |
 | `is_active` | bool NN default true | Soft deactivate only |
+| `deleted_at` | timestamptz NULL | When it was deleted from the Stock screen (`0032`); `NULL` again once restored. A product withdrawn before `0032` has none and cannot be restored |
 | `search_text` | text NN | name + sku + brand + aliases, normalised; maintained by the app |
 | `sales_rank` | int NN default 0 | Periodically refreshed; stable tie-break for search |
 | timestamps | | |
@@ -229,6 +231,7 @@ ix_products__name_prefix       (business_id, normalized_name text_pattern_ops)
 ix_products__search_trgm       GIN (search_text gin_trgm_ops)
 ix_products__active            (business_id, is_active) WHERE is_active
 ck_products__price_nonneg      CHECK (default_selling_price >= 0)
+ck_products__deleted_is_inactive  CHECK (deleted_at IS NULL OR NOT is_active)
 ```
 
 #### `product_aliases`
@@ -269,7 +272,7 @@ lock set small and ordered.
 | `quantity_delta` | NUMERIC(14,3) NN | Signed. `CHECK (quantity_delta <> 0)` |
 | `balance_after` | NUMERIC(14,3) NN | Written in the same transaction; makes ledger audit readable |
 | `reason` | enum NN | `opening`, `purchase_receipt`, `sale`, `sale_cancellation`, `customer_return`, `supplier_return`, `adjustment_increase`, `adjustment_decrease`, `transfer_out`, `transfer_in`, `import_apply`, `scrap` |
-| `source_type` | text NN | `invoice`, `purchase`, `sales_return`, `adjustment`, `import_job`, `opening` |
+| `source_type` | text NN | `invoice`, `purchase`, `sales_return`, `adjustment`, `import_job`, `opening`, `stock_entry`, `counter_sale` (pieces of an item created on a bill, recorded because it was sold before anybody counted it) |
 | `source_id` | uuid NN | The document that caused it |
 | `unit_cost` | NUMERIC(14,4) NULL | For valuation; snapshot |
 | `oversell_override` | bool NN default false | True only on the override path |
@@ -289,6 +292,79 @@ Session: `id` PK · `branch_id` FK · `status` enum(`open`,`applied`,`cancelled`
 `applied_at` · `notes`. Items: `product_id` · `system_quantity` NUMERIC(14,3) ·
 `counted_quantity` NUMERIC(14,3) · `variance` generated. Applying creates adjustment movements in
 one transaction.
+
+### 3.4a Storage locations — where stock is kept *(migration 0030, 2026-12-17)*
+
+The shop as it physically is: **godam → rack → shelf**, exactly three deep. A product is
+*placed* on a **shelf**.
+
+> ⚠️ **Reshaped 2026-12-18.** The levels were `godam → floor → rack` with parts on racks.
+> The owner described the shop as godams holding **racks** (each rack a *row* of the
+> godam — `R1`, `R2`, `R3`) and each rack holding a **grid of shelves**, with parts on the
+> shelves. `floor` no longer exists. Migration `0030` was **reshaped in place** rather
+> than followed by a rename migration, in the belief that it had never been applied to any
+> database. **That was wrong:** the local `bm` database had the old shape and was repaired
+> by hand on 2026-12-23, keeping every place and placement.
+
+> ⚠️ **Neither table has a quantity column, and neither is ever written alongside
+> `inventory_balances`.** A placement records **where** a part is kept, never **how many**
+> are on that shelf — the owner's explicit choice over per-shelf inventory (2026-12-17,
+> unchanged by the reshape). The stock figure stays one row per product per branch with
+> the ledger as its only writer, so invariant 4 and NFR-DATA-001 are untouched. A part may
+> therefore be placed on **several** shelves: there is no figure to divide between them,
+> and so nothing that can disagree.
+
+#### `storage_locations`
+`id` PK · `business_id` FK NN · `kind` varchar(8) NN — `godam`/`rack`/`shelf` ·
+`parent_id` · `parent_kind` varchar(8) · `name` varchar(200) NN ·
+`normalized_name` varchar(200) NN · `sequence_no` int NN · `row_no` int · `column_no` int ·
+`note` varchar(2000) · `created_by_user_id` FK · `created_at` · `updated_at`.
+
+**The hierarchy is a constraint, not a convention.** A `CHECK` cannot see the parent's
+row, so `(id, kind)` is unique (`uq_storage_locations__id_kind`), each child carries its
+`parent_kind`, and `fk_storage_locations__parent` is a composite key over the pair;
+`ck_storage_locations__hierarchy` then names the only three legal shapes. The database
+refuses a shelf under a godam, a rack directly under a shelf, and a godam with a parent.
+`parent_kind` is denormalised for exactly that reason.
+
+That parent key is **`NO ACTION`**, every other key `RESTRICT`. Both refuse to orphan a
+child; only `NO ACTION` defers its check to end-of-statement, so one `DELETE` can still
+clear a whole tree while leaving a parent-without-children impossible.
+
+Sibling uniqueness — on `normalized_name` and on `sequence_no` — is indexed through
+`coalesce(parent_id, <nil uuid>)`, the same NULL-sentinel mechanism `settings` uses in
+§3.2: without it two top-level godams would each be their own scope and could share a
+name or a number.
+
+`sequence_no` is allocated `max + 1` among siblings and **never reused, never derived from
+the name**. Renaming `Godam 2` to `Main store` must not make the next godam a second
+`Godam 2`, and deleting the middle of three racks must not propose a number already taken.
+For a **rack** it is additionally the godam row it occupies, which is what makes `Rack 1`
+the owner's first row rather than an arbitrary ordering. A **shelf**'s default name joins
+the two numbers — `R1S4` is rack 1, shelf 4 — so renaming the rack does not change it.
+
+**The grid.** ⚠️ Since 2026-12-23 the owner's rack is **one column of shelves**: no screen shows
+or sets a cell, and a new shelf takes the next `row_no` in column 1. The columns remain because
+earlier shelves may sit in others. `row_no` and `column_no` are non-null for a **shelf** and null for a godam
+and a rack, stated as one `ck_storage_locations__grid` over both columns so the two halves
+cannot drift apart and a shelf can never carry half a coordinate.
+`uq_storage_locations__shelf_cell` on `(parent_id, row_no, column_no)` — **partial**, on
+`kind = 'shelf'`, because only a shelf has a cell — is what stops two shelves claiming one
+square of a rack, which would make the grid ambiguous at exactly the point where it is
+meant to be an address.
+
+#### `product_placements`
+`id` PK · `business_id` FK NN · `product_id` FK NN · `location_id` NN ·
+`location_kind` varchar(8) NN · `created_by_user_id` FK · `created_at` · `updated_at`.
+
+Deliberately thin: two ids and nothing else. Any column here resembling a quantity would
+immediately be a second stock figure capable of disagreeing with the ledger, with nothing
+to reconcile the two.
+
+`ck_product_placements__shelf_only` (`location_kind = 'shelf'`) plus the composite key back
+into `(storage_locations.id, kind)` is what keeps parts on **shelves** rather than in
+godams or on racks. `uq_product_placements__product_location` makes a repeated placement
+one fact rather than a conflict, which is what the service upserts onto.
 
 ### 3.5 Suppliers and purchases
 
@@ -624,9 +700,29 @@ Unique: `uq_jobs__dedupe (dedupe_key) WHERE dedupe_key IS NOT NULL`
 `attempts` int NN · `dispatched_at` · `created_at` NN
 
 #### `notifications` *(P1)*
-`id` PK · `business_id` FK NN · `kind` enum(`low_stock`,`overdue_credit`,`reconciliation_alert`,
-`import_complete`) NN · `severity` enum(`info`,`warning`,`critical`) NN · `title` text NN ·
-`body` text · `entity_type` text · `entity_id` uuid · `read_at` timestamptz NULL · `created_at` NN
+`id` PK · `business_id` FK NN · `kind` enum NN · `severity` enum(`info`,`warning`,`critical`) NN ·
+`title` text NN · `body` text · `entity_type` text · `entity_id` uuid ·
+`read_at` timestamptz NULL · `status` varchar(16) NN · `status_changed_at` timestamptz NULL ·
+`snoozed_until` timestamptz NULL · `created_at` NN
+
+`notification_kind` currently holds **nine** values: `low_stock`, `overdue_credit`,
+`reconciliation_alert`, `import_complete` (migration `0001`); `bill_reminder`,
+`stock_reminder`, `order_reminder`, `custom_reminder` (`0025`); and `stock_placement`
+(`0031`). *This list previously named only the first four — the 0025 additions were never
+recorded here. Corrected 2026-12-18 by reading `infra/db/enums.py`, which is the fact.*
+
+`stock_placement` is one part the cashier typed onto a bill that still has to be added to
+stock, or is stocked and on no shelf. **Keep it distinct from `stock_reminder`**, which is a scheduled nudge to look at
+stock in general: this one names a specific product in `entity_id` and is resolved by
+giving it an address (`POST /locations/{id}/items`), never by looking at it.
+
+`status` is the lifecycle added by `0025`, and the distinction it exists for is that
+**dismissing is not resolving**. Only application code that performed the underlying fix
+may write `resolved`; every user action on the bell reaches at most
+`dismissed`/`acknowledged`/`snoozed`. `0025`'s partial unique index on
+`(business_id, kind, entity_id) WHERE status = 'active'` is what makes "is there already
+an open alert for this exact thing" a database guarantee rather than a check-then-insert
+race — which is how one new part sold across three bills raises one prompt, not three.
 
 > *Phase 2 closure (audit finding CF-10): `jobs`, `outbox_events` and `notifications` were previously
 > nested under the canonical-identifiers section below, and the tax section was numbered `3.13` yet

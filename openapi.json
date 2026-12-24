@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "National Auto Spares \u2014 Billing & Inventory API",
+    "title": "National Auto Spares — Billing & Inventory API",
     "version": "1.0.0"
   },
   "paths": {
@@ -70,7 +70,7 @@
           "auth"
         ],
         "summary": "Unattended",
-        "description": "Open a session with no password, when this server is configured to allow it.\n\nThe shop runs from one computer and wanted the application to open straight into\nbilling. This is how: the browser asks for a session, and a server that has been told\nto vouch for it issues an ordinary one.\n\n**Disabled unless somebody turns it on.** `BM_UNATTENDED_ACCESS` is off by default and\na server with it off refuses here, so no deployment acquires this by upgrading. When\nit is on, `BM_UNATTENDED_USERNAME` names the account the session belongs to \u2014 the\naudit trail still says who acted, and the row carries a reason recording that no\npassword was presented.\n\n**Nothing downstream changes.** The response is the same `SessionOut` a login returns,\nwith the same access token, the same rotating refresh cookie, the same permissions and\nthe same device registration. Every other endpoint still demands that token and still\nchecks its permissions; a revoked device is still refused here and everywhere else.\n\n**The risk, stated plainly:** anyone who can reach this endpoint gets a working\nsession. Enable it only where the network is already controlled \u2014 bound to localhost,\nor on a LAN the shop owns \u2014 never on a server reachable from the open internet.",
+        "description": "Open a session with no password, when this server is configured to allow it.\n\nThe shop runs from one computer and wanted the application to open straight into\nbilling. This is how: the browser asks for a session, and a server that has been told\nto vouch for it issues an ordinary one.\n\n**Disabled unless somebody turns it on.** `BM_UNATTENDED_ACCESS` is off by default and\na server with it off refuses here, so no deployment acquires this by upgrading. When\nit is on, `BM_UNATTENDED_USERNAME` names the account the session belongs to — the\naudit trail still says who acted, and the row carries a reason recording that no\npassword was presented.\n\n**Nothing downstream changes.** The response is the same `SessionOut` a login returns,\nwith the same access token, the same rotating refresh cookie, the same permissions and\nthe same device registration. Every other endpoint still demands that token and still\nchecks its permissions; a revoked device is still refused here and everywhere else.\n\n**The risk, stated plainly:** anyone who can reach this endpoint gets a working\nsession. Enable it only where the network is already controlled — bound to localhost,\nor on a LAN the shop owns — never on a server reachable from the open internet.",
         "operationId": "unattended_api_v1_auth_unattended_post",
         "parameters": [
           {
@@ -130,7 +130,7 @@
           "auth"
         ],
         "summary": "Refresh",
-        "description": "Rotates the token. Presenting a consumed one revokes the whole family\n(FR-AUTH-002) \u2014 a consumed token in the wild means the cookie was copied.",
+        "description": "Rotates the token. Presenting a consumed one revokes the whole family\n(FR-AUTH-002) — a consumed token in the wild means the cookie was copied.",
         "operationId": "refresh_api_v1_auth_refresh_post",
         "parameters": [
           {
@@ -412,7 +412,7 @@
           "auth"
         ],
         "summary": "Change Password",
-        "description": "Reachable while `must_change_password` is set \u2014 it is the one thing such a user\nmust be able to do.",
+        "description": "Reachable while `must_change_password` is set — it is the one thing such a user\nmust be able to do.",
         "operationId": "change_password_api_v1_auth_change_password_post",
         "parameters": [
           {
@@ -862,7 +862,7 @@
           "admin"
         ],
         "summary": "Revoke Device",
-        "description": "Stops refresh immediately and refuses sync on every endpoint (T-4).\n\nLocal data on the device is **never** deleted in response \u2014 the client shows a\nblocking screen. Unsynced drafts are lost by design; they were never sales (E-11).",
+        "description": "Stops refresh immediately and refuses sync on every endpoint (T-4).\n\nLocal data on the device is **never** deleted in response — the client shows a\nblocking screen. Unsynced drafts are lost by design; they were never sales (E-11).",
         "operationId": "revoke_device_api_v1_admin_devices__device_id__revoke_post",
         "parameters": [
           {
@@ -1432,7 +1432,7 @@
           "catalog"
         ],
         "summary": "Search Products",
-        "description": "Minimum query length **1**. Results are ranked exact SKU \u2192 SKU prefix \u2192 name\nprefix \u2192 alias \u2192 trigram, with sales frequency then name as the tie-break.",
+        "description": "Minimum query length **1**. Results are ranked exact SKU → SKU prefix → name\nprefix → alias → trigram, with sales frequency then name as the tie-break.",
         "operationId": "search_products_api_v1_products_search_get",
         "parameters": [
           {
@@ -1622,6 +1622,91 @@
                   "additionalProperties": true,
                   "title": "Response Lookup Barcode Api V1 Products Lookup Barcode Get",
                   "$ref": "#/components/schemas/ProductOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/deleted": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "List Deleted Products",
+        "description": "Items that can still be restored, most recently deleted first.",
+        "operationId": "list_deleted_products_api_v1_products_deleted_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Deleted Products Api V1 Products Deleted Get",
+                  "$ref": "#/components/schemas/DeletedProductsOut"
                 }
               }
             }
@@ -1936,8 +2021,93 @@
           "catalog"
         ],
         "summary": "Deactivate Product",
-        "description": "Never deletes (FR-CAT-009).",
+        "description": "The Stock screen's *Delete*. The row is never removed (FR-CAT-009), and repeating\nit changes nothing.",
         "operationId": "deactivate_product_api_v1_products__product_id__deactivate_post",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/{product_id}:restore": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "Restore Product",
+        "description": "Bring a deleted item back with its count and its shelf. `422` once the recovery\nwindow has passed.",
+        "operationId": "restore_product_api_v1_products__product_id__restore_post",
         "parameters": [
           {
             "name": "product_id",
@@ -2766,7 +2936,7 @@
           "inventory"
         ],
         "summary": "List Movements",
-        "description": "The append-only ledger (FR-INV-001) \u2014 one product's complete history.\n\nEvery movement is here, not only sales: the opening figure, each sheet arrival, each\ncorrection, each sale, and each reversal of a cancelled bill. `balance_after` is the\nstock the database actually held after that row, recorded when the movement was\nwritten \u2014 so the history is read from the ledger and never reconstructed backwards\nfrom today's total.\n\n`oldest_first=true` is what the History panel asks for, so the running balance reads\ndownwards.",
+        "description": "The append-only ledger (FR-INV-001) — one product's complete history.\n\nEvery movement is here, not only sales: the opening figure, each sheet arrival, each\ncorrection, each sale, and each reversal of a cancelled bill. `balance_after` is the\nstock the database actually held after that row, recorded when the movement was\nwritten — so the history is read from the ledger and never reconstructed backwards\nfrom today's total.\n\n`oldest_first=true` is what the History panel asks for, so the running balance reads\ndownwards.",
         "operationId": "list_movements_api_v1_inventory_movements_get",
         "parameters": [
           {
@@ -2890,7 +3060,7 @@
           "inventory"
         ],
         "summary": "Movement Report",
-        "description": "What moved in or out of stock over a business-local date range (the Stock Report).\n\nThe per-product History answers \"what happened to this part\"; this answers \"what\nhappened in this period\", from the same append-only ledger \u2014 so the two can never\ndisagree and nothing is recomputed from the current total. `end_date` defaults to\n`on_date`, so a single day's report (the original shape of this endpoint) is just the\nrange where both ends are the same day.\n\n`kind=added` is every movement that **increased** stock: the opening figure, a\npurchase receipt, the owner's stock sheet, a correction upwards, a customer return, an\napplied import, and the reversal of a cancelled bill. `kind=sold` is `reason = 'sale'`\nalone \u2014 what customers took away. `kind=adjusted` is every other decrease \u2014 a\ncorrection downwards, scrap, a transfer out, a supplier return \u2014 the movements that\nbelonged to neither bucket before this existed.\n\nThree exclusions are structural rather than filtered, which is what makes them\nreliable: a **draft** writes no movement, a **reprint** writes no movement, and a\n**credit payment** moves money rather than goods. None of them can appear here\nwhatever this endpoint does.\n\n`stock_before` and `stock_after` are the ledger's own figures. The day boundary is the\nbusiness-local one (`(created_at AT TIME ZONE \u2026)::date`), the same boundary Daily\nBills uses, so the two screens agree on what \"today\" means.",
+        "description": "What moved in or out of stock over a business-local date range (the Stock Report).\n\nThe per-product History answers \"what happened to this part\"; this answers \"what\nhappened in this period\", from the same append-only ledger — so the two can never\ndisagree and nothing is recomputed from the current total. `end_date` defaults to\n`on_date`, so a single day's report (the original shape of this endpoint) is just the\nrange where both ends are the same day.\n\n`kind=added` is every movement that **increased** stock: the opening figure, a\npurchase receipt, the owner's stock sheet, a correction upwards, a customer return, an\napplied import, and the reversal of a cancelled bill. `kind=sold` is `reason = 'sale'`\nalone — what customers took away. `kind=adjusted` is every other decrease — a\ncorrection downwards, scrap, a transfer out, a supplier return — the movements that\nbelonged to neither bucket before this existed.\n\nThree exclusions are structural rather than filtered, which is what makes them\nreliable: a **draft** writes no movement, a **reprint** writes no movement, and a\n**credit payment** moves money rather than goods. None of them can appear here\nwhatever this endpoint does.\n\n`stock_before` and `stock_after` are the ledger's own figures. The day boundary is the\nbusiness-local one (`(created_at AT TIME ZONE …)::date`), the same boundary Daily\nBills uses, so the two screens agree on what \"today\" means.",
         "operationId": "movement_report_api_v1_inventory_movements_report_get",
         "parameters": [
           {
@@ -3017,7 +3187,7 @@
           "inventory"
         ],
         "summary": "Resolve Stock Entry",
-        "description": "What would saving this item name do \u2014 add a new product, or top up an existing one?\n\nRead-only, and answered by the **same** matcher the save uses, so the screen's\n\"will update existing stock\" can never promise something the save then does\ndifferently (FR-INV-008, the owner's stock sheet).",
+        "description": "What would saving this item name do — add a new product, or top up an existing one?\n\nRead-only, and answered by the **same** matcher the save uses, so the screen's\n\"will update existing stock\" can never promise something the save then does\ndifferently (FR-INV-008, the owner's stock sheet).",
         "operationId": "resolve_stock_entry_api_v1_inventory_stock_entries_resolve_get",
         "parameters": [
           {
@@ -3113,7 +3283,7 @@
           "inventory"
         ],
         "summary": "Create Stock Entries",
-        "description": "Save a sheet of stock arrivals. **Adds to stock; never replaces it.**\n\nThe route declares `catalog.write` because a row may create a product;\n`StockEntryService` additionally re-asserts `inventory.adjust`, so a caller who may\nedit the catalog but not move stock is refused there rather than here.\n\nThe key is **claimed**, not merely required. Requiring the header and then ignoring it\nis worse than not asking for it: the caller is told the retry is safe while a second\npress books the delivery a second time, and because `stock_movements` can never be\ndeleted the only correction left is a third, opposite movement. `claim` runs before\nany stock is locked and `store_response` commits in the same transaction as the\nmovements, so a replay returns the first outcome verbatim (`\u00a75.2.1`, `\u00a75.2.8`).",
+        "description": "Save a sheet of stock arrivals. **Adds to stock; never replaces it.**\n\nThe route declares `catalog.write` because a row may create a product;\n`StockEntryService` additionally re-asserts `inventory.adjust`, so a caller who may\nedit the catalog but not move stock is refused there rather than here.\n\nThe key is **claimed**, not merely required. Requiring the header and then ignoring it\nis worse than not asking for it: the caller is told the retry is safe while a second\npress books the delivery a second time, and because `stock_movements` can never be\ndeleted the only correction left is a third, opposite movement. `claim` runs before\nany stock is locked and `store_response` commits in the same transaction as the\nmovements, so a replay returns the first outcome verbatim (`§5.2.1`, `§5.2.8`).",
         "operationId": "create_stock_entries_api_v1_inventory_stock_entries_post",
         "parameters": [
           {
@@ -3421,7 +3591,7 @@
           "inventory"
         ],
         "summary": "Run Reconciliation",
-        "description": "Runs the check now rather than waiting for the nightly job.\n\nStill read-only with respect to balances \u2014 it writes only its own report row.",
+        "description": "Runs the check now rather than waiting for the nightly job.\n\nStill read-only with respect to balances — it writes only its own report row.",
         "operationId": "run_reconciliation_api_v1_inventory_reconciliation_run_post",
         "parameters": [
           {
@@ -3587,7 +3757,7 @@
           "inventory"
         ],
         "summary": "Start Stock Count",
-        "description": "Start a physical stock count for the caller's branch (Feature A.6).\n\nRefuses with `STOCK_COUNT_ALREADY_OPEN` if one is already open \u2014 two concurrent\ncounts of the same shelf is how a count gets applied twice.",
+        "description": "Start a physical stock count for the caller's branch (Feature A.6).\n\nRefuses with `STOCK_COUNT_ALREADY_OPEN` if one is already open — two concurrent\ncounts of the same shelf is how a count gets applied twice.",
         "operationId": "start_stock_count_api_v1_inventory_stock_counts_post",
         "parameters": [
           {
@@ -4072,13 +4242,407 @@
         }
       }
     },
+    "/api/v1/inventory/new-items": {
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Create New Item",
+        "description": "Create a part from the bill being written. Idempotent on its name.",
+        "operationId": "create_new_item_api_v1_inventory_new_items_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewItemRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Create New Item Api V1 Inventory New Items Post",
+                  "$ref": "#/components/schemas/NewItemOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "List New Items",
+        "description": "Created while billing and not added to stock yet, newest first.",
+        "operationId": "list_new_items_api_v1_inventory_new_items_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List New Items Api V1 Inventory New Items Get",
+                  "$ref": "#/components/schemas/NewItemsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/new-items:prepare-sale": {
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Prepare Sale",
+        "description": "Make the waiting items on a refused bill sellable, then let the client retry.\n\nTakes no `Idempotency-Key` because it converges by itself: it tops stock up *to* the\nquantity needed, so repeating it changes nothing. `prepared` is empty when no line was\na waiting item, which tells the client not to retry.",
+        "operationId": "prepare_sale_api_v1_inventory_new_items_prepare_sale_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareSaleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Prepare Sale Api V1 Inventory New Items Prepare Sale Post",
+                  "$ref": "#/components/schemas/NewItemsPreparedOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/new-items/{product_id}:add-to-stock": {
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Add New Item To Stock",
+        "description": "Record the real count of one waiting item. `inventory.adjust` is also required,\nand is asserted by the service.",
+        "operationId": "add_new_item_to_stock_api_v1_inventory_new_items__product_id__add_to_stock_post",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddToStockRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Add New Item To Stock Api V1 Inventory New Items  Product Id  Add To Stock Post",
+                  "$ref": "#/components/schemas/NewItemAddedOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/customers": {
       "get": {
         "tags": [
           "customers"
         ],
         "summary": "List Customers",
-        "description": "The customer directory, newest first.\n\nAdded because there was no way to list customers at all. `GET /customers/search`\nneeds a term, and the only other read-many is `GET /credit/customers`, which\ninner-joins credit invoices \u2014 it answers \"who owes us money\" and is the top of the\nCredit Bills view. The Customers screen was reading from it, so a customer with no\ncredit invoice could not be seen or found there, and one created through\n`Add a customer` appeared to vanish.\n\nDeclared before `/{customer_id}` because FastAPI matches in declaration order and\n`\"\"` would otherwise be swallowed by the path-parameter route.\n\n`cursor` is opaque: the previous page's last `created_at` as epoch microseconds.\nDeliberately **not** ISO-8601 \u2014 an ISO timestamp with an offset contains a `+`, which\na query string decodes as a space, so a caller who pasted `next_cursor` straight into\na URL got a 422. Microseconds match PostgreSQL's `timestamptz` precision, sort as an\ninteger, and need no escaping.\n\nKeyset, not offset: a directory that grows while someone pages through it must not\nskip or repeat a row.",
+        "description": "The customer directory, newest first.\n\nAdded because there was no way to list customers at all. `GET /customers/search`\nneeds a term, and the only other read-many is `GET /credit/customers`, which\ninner-joins credit invoices — it answers \"who owes us money\" and is the top of the\nCredit Bills view. The Customers screen was reading from it, so a customer with no\ncredit invoice could not be seen or found there, and one created through\n`Add a customer` appeared to vanish.\n\nDeclared before `/{customer_id}` because FastAPI matches in declaration order and\n`\"\"` would otherwise be swallowed by the path-parameter route.\n\n`cursor` is opaque: the previous page's last `created_at` as epoch microseconds.\nDeliberately **not** ISO-8601 — an ISO timestamp with an offset contains a `+`, which\na query string decodes as a space, so a caller who pasted `next_cursor` straight into\na URL got a 422. Microseconds match PostgreSQL's `timestamptz` precision, sort as an\ninteger, and need no escaping.\n\nKeyset, not offset: a directory that grows while someone pages through it must not\nskip or repeat a row.",
         "operationId": "list_customers_api_v1_customers_get",
         "parameters": [
           {
@@ -4389,7 +4953,7 @@
           "customers"
         ],
         "summary": "Upsert Customer",
-        "description": "Needs no `Idempotency-Key` \u2014 the client-generated id makes it naturally\nidempotent (`API-SPECIFICATION.md \u00a75`).",
+        "description": "Needs no `Idempotency-Key` — the client-generated id makes it naturally\nidempotent (`API-SPECIFICATION.md §5`).",
         "operationId": "upsert_customer_api_v1_customers__customer_id__put",
         "parameters": [
           {
@@ -6346,7 +6910,7 @@
           "credit"
         ],
         "summary": "Credit Customers",
-        "description": "The top level of the Credit Bills view (FR-CREDIT-011, FR-RPT-028).\n\nEvery aggregate is **server-computed** \u2014 the client never sums these as\nauthoritative (FR-RPT-030, ADR-032). Grouping keys on `customer_id`, so a rename\nchanges only the label (FR-RPT-029).",
+        "description": "The top level of the Credit Bills view (FR-CREDIT-011, FR-RPT-028).\n\nEvery aggregate is **server-computed** — the client never sums these as\nauthoritative (FR-RPT-030, ADR-032). Grouping keys on `customer_id`, so a rename\nchanges only the label (FR-RPT-029).",
         "operationId": "credit_customers_api_v1_credit_customers_get",
         "parameters": [
           {
@@ -6670,7 +7234,7 @@
           "invoices"
         ],
         "summary": "List Invoices",
-        "description": "Backs Daily Bills **and** Credit Bills \u2014 one dataset, two views (FR-RPT-003).\n\n`status` (Canceled Bills, 2026-11-10): omit it for the normal Daily/Credit Bills\nbehaviour, which now excludes cancelled bills by default; pass `status=cancelled`\nfor the dedicated Canceled Bills screen.",
+        "description": "Backs Daily Bills **and** Credit Bills — one dataset, two views (FR-RPT-003).\n\n`status` (Canceled Bills, 2026-11-10): omit it for the normal Daily/Credit Bills\nbehaviour, which now excludes cancelled bills by default; pass `status=cancelled`\nfor the dedicated Canceled Bills screen.",
         "operationId": "list_invoices_api_v1_invoices_get",
         "parameters": [
           {
@@ -6899,7 +7463,7 @@
           "invoices"
         ],
         "summary": "Get Invoice",
-        "description": "One bill with its lines.\n\n`credit.read` is accepted as well as `reports.sales.read` because this is how the\nCredit Bills folder shows what a customer actually bought on an invoice. Every\nseeded role holding `credit.read` happens to hold `reports.sales.read` too, so this\nchanges nothing for them \u2014 it stops a *custom* credit-only role from seeing a\ncustomer's bill list it may read and then a 403 on every bill in it.\n\nNo widening of what is returned: the cost snapshot still needs `catalog.cost.read`\nand is omitted, not nulled (FR-CAT-004), and `InvoiceReader.get` predicates on the\ncaller's `business_id` so a cross-tenant id is a 404.",
+        "description": "One bill with its lines.\n\n`credit.read` is accepted as well as `reports.sales.read` because this is how the\nCredit Bills folder shows what a customer actually bought on an invoice. Every\nseeded role holding `credit.read` happens to hold `reports.sales.read` too, so this\nchanges nothing for them — it stops a *custom* credit-only role from seeing a\ncustomer's bill list it may read and then a 403 on every bill in it.\n\nNo widening of what is returned: the cost snapshot still needs `catalog.cost.read`\nand is omitted, not nulled (FR-CAT-004), and `InvoiceReader.get` predicates on the\ncaller's `business_id` so a cross-tenant id is a 404.",
         "operationId": "get_invoice_api_v1_invoices__invoice_id__get",
         "parameters": [
           {
@@ -6994,7 +7558,7 @@
           "invoices"
         ],
         "summary": "Get Print Payload",
-        "description": "Everything needed to render the document (FR-PRINT-001).\n\n**A plain read.** It never calls a finalisation endpoint and creates nothing \u2014 no\nsale, no number, no movement.",
+        "description": "Everything needed to render the document (FR-PRINT-001).\n\n**A plain read.** It never calls a finalisation endpoint and creates nothing — no\nsale, no number, no movement.",
         "operationId": "get_print_payload_api_v1_invoices__invoice_id__print_payload_get",
         "parameters": [
           {
@@ -7321,7 +7885,7 @@
           "invoices"
         ],
         "summary": "Amend Invoice",
-        "description": "Edit a finalised bill **in place** (owner Decision A, 2026-11-07).\n\nKeeps the invoice's id and internal reference, writes the complete before-state to\n`invoice_revisions`, recomputes the money server-side, reconciles stock with new\nappend-only movements, and never touches a payment.\n\n`Idempotency-Key` is required, so a retried save applies once rather than writing a\nsecond revision and a second set of stock movements.\n\nRefuses, with its own error code each time: a stale `expected_version`\n(`409 INVOICE_VERSION_CONFLICT`), a cancelled bill (`409 INVOICE_NOT_EDITABLE`), and\na new total below what has already been paid (`409 EDIT_BELOW_PAID_TOTAL` \u2014 the\nowner's explicit rule; the correction there is a return or a credit note).",
+        "description": "Edit a finalised bill **in place** (owner Decision A, 2026-11-07).\n\nKeeps the invoice's id and internal reference, writes the complete before-state to\n`invoice_revisions`, recomputes the money server-side, reconciles stock with new\nappend-only movements, and never touches a payment.\n\n`Idempotency-Key` is required, so a retried save applies once rather than writing a\nsecond revision and a second set of stock movements.\n\nRefuses, with its own error code each time: a stale `expected_version`\n(`409 INVOICE_VERSION_CONFLICT`), a cancelled bill (`409 INVOICE_NOT_EDITABLE`), and\na new total below what has already been paid (`409 EDIT_BELOW_PAID_TOTAL` — the\nowner's explicit rule; the correction there is a return or a credit note).",
         "operationId": "amend_invoice_api_v1_invoices__invoice_id__amend_post",
         "parameters": [
           {
@@ -7537,7 +8101,7 @@
           "reports"
         ],
         "summary": "Daily Sales",
-        "description": "Counts, gross, discount, tax, net, and a breakdown by payment method.\n\n**Credit sales are included**, on their sale date (FR-RPT-001) \u2014 a credit sale is a\nsale, and excluding it would understate the day's trading.",
+        "description": "Counts, gross, discount, tax, net, and a breakdown by payment method.\n\n**Credit sales are included**, on their sale date (FR-RPT-001) — a credit sale is a\nsale, and excluding it would understate the day's trading.",
         "operationId": "daily_sales_api_v1_reports_daily_sales_get",
         "parameters": [
           {
@@ -7775,7 +8339,7 @@
           "reports"
         ],
         "summary": "Reconciliation Check",
-        "description": "Proves daily sales and credit outstanding describe the same money.\n\nA `reconciles: false` means `amount_paid` has drifted from the allocations, which is\nNFR-DATA-003 failing \u2014 it is reported, never auto-corrected.",
+        "description": "Proves daily sales and credit outstanding describe the same money.\n\nA `reconciles: false` means `amount_paid` has drifted from the allocations, which is\nNFR-DATA-003 failing — it is reported, never auto-corrected.",
         "operationId": "reconciliation_check_api_v1_reports_reconciliation_check_get",
         "parameters": [
           {
@@ -8334,7 +8898,7 @@
           "sync"
         ],
         "summary": "Apply Operations",
-        "description": "Apply a bounded batch of safe offline operations.\n\nA bad operation never blocks the rest of the batch, except that operations for the\n**same entity** stop at the first failure to preserve ordering \u2014 a later edit\napplied before an unresolved earlier one would silently reorder the user's work.",
+        "description": "Apply a bounded batch of safe offline operations.\n\nA bad operation never blocks the rest of the batch, except that operations for the\n**same entity** stop at the first failure to preserve ordering — a later edit\napplied before an unresolved earlier one would silently reorder the user's work.",
         "operationId": "apply_operations_api_v1_sync_operations_post",
         "parameters": [
           {
@@ -8429,7 +8993,7 @@
           "sync"
         ],
         "summary": "Catalog Delta",
-        "description": "A bounded delta for the offline cache.\n\n**`cost_price` is never included, regardless of permission** \u2014 a stolen counter\nmachine must not carry the shop's margins (`SECURITY.md \u00a711`).",
+        "description": "A bounded delta for the offline cache.\n\n**`cost_price` is never included, regardless of permission** — a stolen counter\nmachine must not carry the shop's margins (`SECURITY.md §11`).",
         "operationId": "catalog_delta_api_v1_sync_catalog_get",
         "parameters": [
           {
@@ -8542,7 +9106,7 @@
           "sync"
         ],
         "summary": "Bootstrap",
-        "description": "One call after login.\n\nPublishes the **money policy** so the client never hardcodes a rounding rule, the\nclient-visible settings, the print profile and the date order \u2014 and states plainly\nthat offline finalisation is refused, so the client can show the reason rather than\ninventing one.",
+        "description": "One call after login.\n\nPublishes the **money policy** so the client never hardcodes a rounding rule, the\nclient-visible settings, the print profile and the date order — and states plainly\nthat offline finalisation is refused, so the client can show the reason rather than\ninventing one.",
         "operationId": "bootstrap_api_v1_sync_bootstrap_get",
         "parameters": [
           {
@@ -8902,7 +9466,7 @@
           "purchases"
         ],
         "summary": "Create Purchase",
-        "description": "Creates a `draft`. **No stock change** \u2014 recording a supplier's delivery note is\nnot the same as the goods being on the shelf.",
+        "description": "Creates a `draft`. **No stock change** — recording a supplier's delivery note is\nnot the same as the goods being on the shelf.",
         "operationId": "create_purchase_api_v1_purchases_post",
         "parameters": [
           {
@@ -9221,7 +9785,7 @@
           "purchases"
         ],
         "summary": "Cancel Purchase",
-        "description": "Only while `draft`. A confirmed receipt is immutable \u2014 correcting it is a\nsupplier return or an adjustment, not an edit.",
+        "description": "Only while `draft`. A confirmed receipt is immutable — correcting it is a\nsupplier return or an adjustment, not an edit.",
         "operationId": "cancel_purchase_api_v1_purchases__purchase_id__cancel_post",
         "parameters": [
           {
@@ -9306,7 +9870,7 @@
           "purchases"
         ],
         "summary": "Create Return",
-        "description": "Credits the **snapshot price** \u2014 what the customer paid, not today's price.\n\nDamaged goods, or an explicit `restock: false`, become **scrap** rather than\nsellable stock.",
+        "description": "Credits the **snapshot price** — what the customer paid, not today's price.\n\nDamaged goods, or an explicit `restock: false`, become **scrap** rather than\nsellable stock.",
         "operationId": "create_return_api_v1_returns_post",
         "parameters": [
           {
@@ -9526,7 +10090,7 @@
           "imports"
         ],
         "summary": "Upload Import",
-        "description": "Accept a file and queue it for parsing (FR-IMP-001/002/003/004).\n\n`202`, not `201`: the job exists but has not been read yet. The client polls\n`GET /imports/{id}` for the state machine, which is honest about what has actually\nhappened \u2014 a `201` would imply the rows are ready.",
+        "description": "Accept a file and queue it for parsing (FR-IMP-001/002/003/004).\n\n`202`, not `201`: the job exists but has not been read yet. The client polls\n`GET /imports/{id}` for the state machine, which is honest about what has actually\nhappened — a `201` would imply the rows are ready.",
         "operationId": "upload_import_api_v1_imports_post",
         "parameters": [
           {
@@ -10220,7 +10784,7 @@
           "imports"
         ],
         "summary": "Apply Import",
-        "description": "Apply the accepted rows in one transaction (FR-IMP-008).\n\n`idempotency_key` is required by the API contract and accepted here; the job's own\nterminal `applied` state is what actually prevents a second application, which is\nthe stronger guarantee \u2014 it holds even for a client that generates a fresh key.",
+        "description": "Apply the accepted rows in one transaction (FR-IMP-008).\n\n`idempotency_key` is required by the API contract and accepted here; the job's own\nterminal `applied` state is what actually prevents a second application, which is\nthe stronger guarantee — it holds even for a client that generates a fresh key.",
         "operationId": "apply_import_api_v1_imports__job_id__apply_post",
         "parameters": [
           {
@@ -10426,7 +10990,7 @@
           "imports"
         ],
         "summary": "Import Report",
-        "description": "Per-row outcome, retained for audit (FR-IMP-009).\n\nReturns every row with its result and reason \u2014 including the skipped ones, which are\nthe whole point. \"47 applied\" without \"and these 3 were skipped because the part\ncode matched nothing\" is a report that hides exactly what the reader needs.",
+        "description": "Per-row outcome, retained for audit (FR-IMP-009).\n\nReturns every row with its result and reason — including the skipped ones, which are\nthe whole point. \"47 applied\" without \"and these 3 were skipped because the part\ncode matched nothing\" is a report that hides exactly what the reader needs.",
         "operationId": "import_report_api_v1_imports__job_id__report_get",
         "parameters": [
           {
@@ -10521,7 +11085,7 @@
           "notifications"
         ],
         "summary": "List Notifications",
-        "description": "The caller's business's active notices \u2014 Feature A.1/A.2.\n\nNo specific permission: these are notices about the business the caller is already\nsigned in to, and gating \"stock has run out\" behind a reports permission would mean\nthe person at the counter is the one person who cannot be told.\n\n`next_check_after_seconds` is what let the client stop polling every 30 seconds\n(owner request, 2026-11-22). The server already knows when the next scheduled\nnotification is due \u2014 it owns the schedules \u2014 so it says so, and the client sleeps\nexactly that long instead of guessing a fixed interval. Computed by\n`reminders.next_due_in_seconds`, which derives it from the same `reminder_schedules`\nrows the firing logic reads, so there is no cadence written down in two places.",
+        "description": "The caller's business's active notices — Feature A.1/A.2.\n\nNo specific permission: these are notices about the business the caller is already\nsigned in to, and gating \"stock has run out\" behind a reports permission would mean\nthe person at the counter is the one person who cannot be told.\n\n`next_check_after_seconds` is what let the client stop polling every 30 seconds\n(owner request, 2026-11-22). The server already knows when the next scheduled\nnotification is due — it owns the schedules — so it says so, and the client sleeps\nexactly that long instead of guessing a fixed interval. Computed by\n`reminders.next_due_in_seconds`, which derives it from the same `reminder_schedules`\nrows the firing logic reads, so there is no cadence written down in two places.",
         "operationId": "list_notifications_api_v1_notifications_get",
         "parameters": [
           {
@@ -10712,7 +11276,7 @@
           "notifications"
         ],
         "summary": "Dismiss Notification",
-        "description": "\"Check later.\" Stops the reminder; changes nothing it refers to (owner\nrequest, 2026-11-10 \u2014 dismissing a low-stock notice must not raise stock).",
+        "description": "\"Check later.\" Stops the reminder; changes nothing it refers to (owner\nrequest, 2026-11-10 — dismissing a low-stock notice must not raise stock).",
         "operationId": "dismiss_notification_api_v1_notifications__notification_id__dismiss_post",
         "parameters": [
           {
@@ -11006,7 +11570,7 @@
           "notifications"
         ],
         "summary": "Alerting Status",
-        "description": "Whether an operational alert would actually reach anybody (OD-19).\n\nBehind `audit.read` rather than open to any signed-in user: it reports on the\ndeployment's monitoring posture, which is an operator's concern, and the destination\nhint \u2014 even reduced to scheme and host \u2014 is infrastructure detail a counter hand has\nno reason to see.",
+        "description": "Whether an operational alert would actually reach anybody (OD-19).\n\nBehind `audit.read` rather than open to any signed-in user: it reports on the\ndeployment's monitoring posture, which is an operator's concern, and the destination\nhint — even reduced to scheme and host — is infrastructure detail a counter hand has\nno reason to see.",
         "operationId": "alerting_status_api_v1_notifications_alerting_get",
         "parameters": [
           {
@@ -11761,7 +12325,7 @@
           "orders"
         ],
         "summary": "Set Order Reminder",
-        "description": "Set or clear the owner's one-time reminder for one order (owner request).\n\nFires **ahead of** the flat ten-minute nudge once due, and is consumed (cleared)\nthe instant it fires \u2014 see `domain/orders/service.py::nudge_pending`.",
+        "description": "Set or clear the owner's one-time reminder for one order (owner request).\n\nFires **ahead of** the flat ten-minute nudge once due, and is consumed (cleared)\nthe instant it fires — see `domain/orders/service.py::nudge_pending`.",
         "operationId": "set_order_reminder_api_v1_orders__order_id__reminder_put",
         "parameters": [
           {
@@ -12048,6 +12612,1166 @@
         }
       }
     },
+    "/api/v1/locations/unplaced": {
+      "get": {
+        "tags": [
+          "locations"
+        ],
+        "summary": "List Unplaced Products",
+        "description": "Stocked parts not yet on any shelf.\n\nIts own bucket in the location view. Without it the tree would silently omit most of\nthe catalogue the day the first godam is created, and a screen that hides what it\ndoes not know about is how parts get lost.",
+        "operationId": "list_unplaced_products_api_v1_locations_unplaced_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Unplaced Products Api V1 Locations Unplaced Get",
+                  "$ref": "#/components/schemas/PlacedProductListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/locations/awaiting-placement": {
+      "get": {
+        "tags": [
+          "locations"
+        ],
+        "summary": "List Products Awaiting Placement",
+        "description": "Parts typed onto a bill at the counter that still have no address.\n\nDeliberately narrower than `/unplaced`: that one is every stocked part not on a\nshelf — the whole catalogue, the day the first godam is created — while this one is\nthe handful a cashier created mid-bill, which is the list the owner asked the Stock\narea to surface.\n\nDriven by the open `stock_placement` notifications, so this screen and the bell\ncannot disagree. Dismissing the bell does not empty this list: dismissing is not\nresolving, and an unplaced part is still unfindable. Placing the part is what clears\nit, from both.",
+        "operationId": "list_products_awaiting_placement_api_v1_locations_awaiting_placement_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Products Awaiting Placement Api V1 Locations Awaiting Placement Get",
+                  "$ref": "#/components/schemas/PlacedProductListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/locations/for-product": {
+      "get": {
+        "tags": [
+          "locations"
+        ],
+        "summary": "List Placements For Product",
+        "description": "Where one part is kept — every shelf, each with its full path.\n\nAnswered from the Stock list, where \"where do I find this\" is the question the\nlocation tree exists for. More than one path is normal: the same part really does\nsit in two godams, and with no quantity split between them nothing has to agree.",
+        "operationId": "list_placements_for_product_api_v1_locations_for_product_get",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Placements For Product Api V1 Locations For Product Get",
+                  "$ref": "#/components/schemas/PlacementPathListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/locations": {
+      "get": {
+        "tags": [
+          "locations"
+        ],
+        "summary": "List Locations",
+        "description": "Every godam, rack and shelf, parents first.\n\nOne request for the whole tree rather than one per level: the screen opens showing\nevery godam with its counts, and drilling into a godam, then a rack, then a shelf is\nthen local navigation over data already in hand. A request per level would make\nopening a godam feel slower than walking to it.",
+        "operationId": "list_locations_api_v1_locations_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Locations Api V1 Locations Get",
+                  "$ref": "#/components/schemas/LocationListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "locations"
+        ],
+        "summary": "Create Location",
+        "description": "Add a godam, a rack in a godam, or a shelf on a rack.\n\n`201` and the created row, so the client can show the new place — with the name and\nthe cell the *server* chose — without re-reading the tree.",
+        "operationId": "create_location_api_v1_locations_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Create Location Api V1 Locations Post",
+                  "$ref": "#/components/schemas/LocationOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/locations/{location_id}": {
+      "patch": {
+        "tags": [
+          "locations"
+        ],
+        "summary": "Rename Location",
+        "description": "Call it what the shop calls it — `Godam 2` becomes `Main store`.\n\nRenaming never changes `sequence_no` or a shelf's cell, so the *next* godam is still\n`Godam 3`.",
+        "operationId": "rename_location_api_v1_locations__location_id__patch",
+        "parameters": [
+          {
+            "name": "location_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Location Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationRenameRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Rename Location Api V1 Locations  Location Id  Patch",
+                  "$ref": "#/components/schemas/LocationOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "locations"
+        ],
+        "summary": "Delete Location",
+        "description": "Remove an empty godam, rack or shelf.\n\n`409 LOCATION_NOT_EMPTY` while anything is still inside, with `child_count` and\n`item_count` in `details` so the screen can say what — \"still has 2 racks in it\"\nis actionable where \"cannot delete\" is not.",
+        "operationId": "delete_location_api_v1_locations__location_id__delete",
+        "parameters": [
+          {
+            "name": "location_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Location Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/locations/{location_id}/position": {
+      "put": {
+        "tags": [
+          "locations"
+        ],
+        "summary": "Move Shelf",
+        "description": "Put a shelf in a different square of the same rack.\n\nA change of **address only** — the parts on the shelf, their stock and their history\nare untouched, which is why rearranging a rack does not mean emptying it first.\n`422` for a godam or a rack (neither occupies a cell) and `422` when the target\nsquare is taken; the shelf stays on its own rack, because moving it to another one\nwould silently relocate every part on it.",
+        "operationId": "move_shelf_api_v1_locations__location_id__position_put",
+        "parameters": [
+          {
+            "name": "location_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Location Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationMoveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Move Shelf Api V1 Locations  Location Id  Position Put",
+                  "$ref": "#/components/schemas/LocationOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/locations/{location_id}/note": {
+      "put": {
+        "tags": [
+          "locations"
+        ],
+        "summary": "Set Location Note",
+        "description": "The owner's reminder of which place this is.\n\n`PUT` rather than `PATCH`: the body replaces the note outright, and sending `null`\nis how it is cleared — which a `PATCH` would be entitled to read as \"leave it\nalone\".",
+        "operationId": "set_location_note_api_v1_locations__location_id__note_put",
+        "parameters": [
+          {
+            "name": "location_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Location Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationNoteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Set Location Note Api V1 Locations  Location Id  Note Put",
+                  "$ref": "#/components/schemas/LocationOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/locations/{location_id}/items": {
+      "get": {
+        "tags": [
+          "locations"
+        ],
+        "summary": "List Shelf Items",
+        "description": "The parts on one shelf.\n\nOnly a shelf holds parts; asking a godam or a rack gives `422`, not an empty list,\nbecause an empty list would read as \"this godam is empty\" when it is simply the\nwrong question.\n\n`stock_quantity` is each part's **whole** stock figure, not a per-shelf count.\nFiltering is the client's: the list is capped at 200 and a counter PC filters 200\nrows faster than it can ask the server to.",
+        "operationId": "list_shelf_items_api_v1_locations__location_id__items_get",
+        "parameters": [
+          {
+            "name": "location_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Location Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Shelf Items Api V1 Locations  Location Id  Items Get",
+                  "$ref": "#/components/schemas/PlacedProductListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "locations"
+        ],
+        "summary": "Place Product",
+        "description": "Record that a part is kept on this shelf.\n\nIdempotent: placing a part that is already here succeeds and changes nothing, so a\ndouble-click is not an error for whoever clicked second. Moving a part between\nshelves is this call plus a `DELETE` on the old one — never an update, so a\nhalf-finished move leaves the part findable in both places rather than in neither.",
+        "operationId": "place_product_api_v1_locations__location_id__items_post",
+        "parameters": [
+          {
+            "name": "location_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Location Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlacementRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/locations/{location_id}/items/{product_id}": {
+      "delete": {
+        "tags": [
+          "locations"
+        ],
+        "summary": "Unplace Product",
+        "description": "Take a part off this shelf. The part, its stock and its history are untouched.",
+        "operationId": "unplace_product_api_v1_locations__location_id__items__product_id__delete",
+        "parameters": [
+          {
+            "name": "location_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Location Id"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-counter-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Counter-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/meta": {
       "get": {
         "tags": [
@@ -12135,6 +13859,51 @@
   },
   "components": {
     "schemas": {
+      "AddToStockRequest": {
+        "properties": {
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Price"
+          },
+          "min_qty": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Min Qty"
+          },
+          "stock_qty": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Stock Qty"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "price",
+          "min_qty",
+          "stock_qty"
+        ],
+        "title": "AddToStockRequest"
+      },
       "AdjustmentOut": {
         "properties": {
           "movement_id": {
@@ -12229,7 +13998,7 @@
           "min_severity"
         ],
         "title": "AlertingStatusOut",
-        "description": "OD-19's gap, made visible.\n\n`state` is `unconfigured` when alerting is on and no destination is set \u2014 an\noperator reading `/readyz` can see that alerts are being dropped instead of\ndiscovering it during an incident."
+        "description": "OD-19's gap, made visible.\n\n`state` is `unconfigured` when alerting is on and no destination is set — an\noperator reading `/readyz` can see that alerts are being dropped instead of\ndiscovering it during an incident."
       },
       "AliasCreateRequest": {
         "properties": {
@@ -12415,7 +14184,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "AmendHeaderIn",
-        "description": "Header fields an edit may change.\n\nEvery field is optional, and **omitting one leaves it alone** \u2014 `model_fields_set` is\nwhat distinguishes \"not supplied\" from \"clear it\", so sending `null` deliberately\nblanks a field while sending nothing keeps it."
+        "description": "Header fields an edit may change.\n\nEvery field is optional, and **omitting one leaves it alone** — `model_fields_set` is\nwhat distinguishes \"not supplied\" from \"clear it\", so sending `null` deliberately\nblanks a field while sending nothing keeps it."
       },
       "AmendLineIn": {
         "properties": {
@@ -12514,7 +14283,7 @@
           "payment_status"
         ],
         "title": "AmendOut",
-        "description": "`POST /invoices/{id}:amend`. The invoice's identity is **unchanged** \u2014 there is\ndeliberately no new invoice id or reference in this response, because an edit does\nnot create one."
+        "description": "`POST /invoices/{id}:amend`. The invoice's identity is **unchanged** — there is\ndeliberately no new invoice id or reference in this response, because an edit does\nnot create one."
       },
       "AmendRequest": {
         "properties": {
@@ -12675,7 +14444,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "BootstrapBusinessOut",
-        "description": "The shop's heading as configured. Every field may be empty, and an empty field is\nrendered as nothing \u2014 never a placeholder and never the reference workbook's address\n(FR-PRINT-016, OD-4)."
+        "description": "The shop's heading as configured. Every field may be empty, and an empty field is\nrendered as nothing — never a placeholder and never the reference workbook's address\n(FR-PRINT-016, OD-4)."
       },
       "BootstrapCounterOut": {
         "properties": {
@@ -13048,7 +14817,7 @@
           "warnings"
         ],
         "title": "CatalogDeltaOut",
-        "description": "\u26a0\ufe0f `cost_price` is **never** present, regardless of permission: a stolen counter\nmachine must not carry the shop's margins (`SECURITY.md \u00a711`)."
+        "description": "⚠️ `cost_price` is **never** present, regardless of permission: a stolen counter\nmachine must not carry the shop's margins (`SECURITY.md §11`)."
       },
       "ChangePasswordRequest": {
         "properties": {
@@ -13644,7 +15413,82 @@
           "by_payment_method"
         ],
         "title": "DailySalesOut",
-        "description": "`GET /reports/daily-sales` \u2014 the one report a screen renders field by field."
+        "description": "`GET /reports/daily-sales` — the one report a screen renders field by field."
+      },
+      "DeletedProductOut": {
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Product Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sku": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sku"
+          },
+          "default_selling_price": {
+            "type": "string",
+            "title": "Default Selling Price"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "deleted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Deleted At"
+          },
+          "days_left": {
+            "type": "integer",
+            "title": "Days Left"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product_id",
+          "name",
+          "default_selling_price",
+          "quantity",
+          "deleted_at",
+          "days_left"
+        ],
+        "title": "DeletedProductOut",
+        "description": "Deleted from the stock list and still recoverable."
+      },
+      "DeletedProductsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeletedProductOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "recovery_days": {
+            "type": "integer",
+            "title": "Recovery Days"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "recovery_days"
+        ],
+        "title": "DeletedProductsOut"
       },
       "DeviceInput": {
         "properties": {
@@ -14335,7 +16179,7 @@
           "warnings"
         ],
         "title": "FinalizeOut",
-        "description": "The `201` from `POST /sales:finalize` \u2014 cash and credit alike (ADR-033)."
+        "description": "The `201` from `POST /sales:finalize` — cash and credit alike (ADR-033)."
       },
       "FinalizeRequest": {
         "properties": {
@@ -15692,6 +17536,246 @@
         "title": "LifecycleStatusOut",
         "description": "The body every dismiss/acknowledge/snooze/read action returns."
       },
+      "LocationCreateRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 8,
+            "minLength": 1,
+            "title": "Kind"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "row_no": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row No"
+          },
+          "column_no": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column No"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "LocationCreateRequest"
+      },
+      "LocationListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LocationOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "LocationListOut"
+      },
+      "LocationMoveRequest": {
+        "properties": {
+          "row_no": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Row No"
+          },
+          "column_no": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Column No"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "row_no",
+          "column_no"
+        ],
+        "title": "LocationMoveRequest",
+        "description": "Where in its rack's grid a shelf should sit. Both required — half a coordinate\nis not a position."
+      },
+      "LocationNoteRequest": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "LocationNoteRequest"
+      },
+      "LocationOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sequence_no": {
+            "type": "integer",
+            "title": "Sequence No"
+          },
+          "row_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row No"
+          },
+          "column_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column No"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "child_count": {
+            "type": "integer",
+            "title": "Child Count"
+          },
+          "item_count": {
+            "type": "integer",
+            "title": "Item Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "sequence_no",
+          "child_count",
+          "item_count"
+        ],
+        "title": "LocationOut",
+        "description": "One godam, rack or shelf.\n\nFlat, with `parent_id`, rather than nested children: the tree is three deep, the\nclient assembles it in one pass, and a nested shape would make \"rename this shelf\"\na different response type from \"rename this godam\"."
+      },
+      "LocationRenameRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "LocationRenameRequest"
+      },
       "LoginRequest": {
         "properties": {
           "username": {
@@ -16248,6 +18332,147 @@
         ],
         "title": "NamedOut"
       },
+      "NewItemAddedOut": {
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Product Id"
+          },
+          "quantity_added": {
+            "type": "string",
+            "title": "Quantity Added"
+          },
+          "quantity_after": {
+            "type": "string",
+            "title": "Quantity After"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product_id",
+          "quantity_added",
+          "quantity_after"
+        ],
+        "title": "NewItemAddedOut"
+      },
+      "NewItemOut": {
+        "properties": {
+          "product": {
+            "$ref": "#/components/schemas/ProductOut"
+          },
+          "awaiting_stock": {
+            "type": "boolean",
+            "title": "Awaiting Stock"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product",
+          "awaiting_stock"
+        ],
+        "title": "NewItemOut",
+        "description": "A part just created on a bill."
+      },
+      "NewItemRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "NewItemRequest",
+        "description": "A name and nothing else — the owner asked for no questions at the counter."
+      },
+      "NewItemSaleLine": {
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Product Id"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product_id",
+          "quantity",
+          "unit_price"
+        ],
+        "title": "NewItemSaleLine"
+      },
+      "NewItemsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "as_of"
+        ],
+        "title": "NewItemsOut"
+      },
+      "NewItemsPreparedOut": {
+        "properties": {
+          "prepared": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Prepared"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prepared"
+        ],
+        "title": "NewItemsPreparedOut"
+      },
       "NotificationListOut": {
         "properties": {
           "notifications": {
@@ -16642,7 +18867,7 @@
           "limit"
         ],
         "title": "Page",
-        "description": "Cursor pagination envelope (`API-SPECIFICATION.md \u00a71.4`)."
+        "description": "Cursor pagination envelope (`API-SPECIFICATION.md §1.4`)."
       },
       "PaymentHistoryListOut": {
         "properties": {
@@ -16730,7 +18955,7 @@
           "kind"
         ],
         "title": "PaymentHistoryOut",
-        "description": "One row of `GET /payments`.\n\nDeclared for M25: the customer screen shows a payment history, and an undeclared\nresponse left the client stringifying `unknown` values \u2014 which ESLint correctly\nrefused, because `String(someObject)` yields `[object Object]` on a screen showing\nmoney."
+        "description": "One row of `GET /payments`.\n\nDeclared for M25: the customer screen shows a payment history, and an undeclared\nresponse left the client stringifying `unknown` values — which ESLint correctly\nrefused, because `String(someObject)` yields `[object Object]` on a screen showing\nmoney."
       },
       "PaymentIn": {
         "properties": {
@@ -16869,6 +19094,184 @@
         ],
         "title": "PaymentRequest"
       },
+      "PlacedProductListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlacedProductOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "page"
+        ],
+        "title": "PlacedProductListOut"
+      },
+      "PlacedProductOut": {
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Product Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sku": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sku"
+          },
+          "stock_quantity": {
+            "type": "string",
+            "title": "Stock Quantity"
+          },
+          "reorder_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reorder Level"
+          },
+          "placement_count": {
+            "type": "integer",
+            "title": "Placement Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product_id",
+          "name",
+          "stock_quantity",
+          "placement_count"
+        ],
+        "title": "PlacedProductOut",
+        "description": "A part kept on a shelf.\n\n⚠️ `stock_quantity` is the product's **whole** stock figure from the ledger, not a\nper-shelf count — this system records *where* a part is kept, never *how many are on\nthat shelf* (owner decision, 2026-12-17). The same number appears on the Stock list."
+      },
+      "PlacementPathListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlacementPathOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "PlacementPathListOut"
+      },
+      "PlacementPathOut": {
+        "properties": {
+          "shelf_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Shelf Id"
+          },
+          "shelf_name": {
+            "type": "string",
+            "title": "Shelf Name"
+          },
+          "row_no": {
+            "type": "integer",
+            "title": "Row No"
+          },
+          "column_no": {
+            "type": "integer",
+            "title": "Column No"
+          },
+          "rack_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Rack Id"
+          },
+          "rack_name": {
+            "type": "string",
+            "title": "Rack Name"
+          },
+          "godam_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Godam Id"
+          },
+          "godam_name": {
+            "type": "string",
+            "title": "Godam Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "shelf_id",
+          "shelf_name",
+          "row_no",
+          "column_no",
+          "rack_id",
+          "rack_name",
+          "godam_id",
+          "godam_name"
+        ],
+        "title": "PlacementPathOut",
+        "description": "Where one part is kept, each level named: `Godam 1 > Rack 2 > R2S3`."
+      },
+      "PlacementRequest": {
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Product Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product_id"
+        ],
+        "title": "PlacementRequest"
+      },
+      "PrepareSaleRequest": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/NewItemSaleLine"
+            },
+            "type": "array",
+            "maxItems": 999,
+            "minItems": 1,
+            "title": "Lines"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lines"
+        ],
+        "title": "PrepareSaleRequest"
+      },
       "PrintBusinessOut": {
         "properties": {
           "display_name": {
@@ -16922,7 +19325,7 @@
           "tax_identifier_label"
         ],
         "title": "PrintBusinessOut",
-        "description": "Empty optional fields print nothing \u2014 **never a placeholder** (FR-PRINT-016)."
+        "description": "Empty optional fields print nothing — **never a placeholder** (FR-PRINT-016)."
       },
       "PrintCustomerOut": {
         "properties": {
@@ -17133,7 +19536,7 @@
           "item_row_capacity"
         ],
         "title": "PrintPayloadOut",
-        "description": "\u26a0\ufe0f Carries **no invoice number** of any kind (OD-3, T3-06).\n\n`document_title` comes from the server only and is `ESTIMATE` for cash and credit\nalike until the FR-TAX-003 gate passes (OD-24, FR-PRINT-021)."
+        "description": "⚠️ Carries **no invoice number** of any kind (OD-3, T3-06).\n\n`document_title` comes from the server only and is `ESTIMATE` for cash and credit\nalike until the FR-TAX-003 gate passes (OD-24, FR-PRINT-021)."
       },
       "PrintPaymentOut": {
         "properties": {
@@ -18008,7 +20411,7 @@
           "excluded"
         ],
         "title": "ReportOut",
-        "description": "The common report envelope (`API-SPECIFICATION.md \u00a73.11`).\n\n\u26a0\ufe0f The **only** permissive model in this module. Each report spreads its own figures\nat the top level \u2014 `daily-sales` has `gross`/`net`/`by_day`, `stock-position` has\n`rows` \u2014 so `extra=\"forbid\"` would make one model impossible. The envelope is what\nevery report shares and what the client relies on; the per-report figures are typed\nwhere a screen renders them field by field (`DailySalesOut`)."
+        "description": "The common report envelope (`API-SPECIFICATION.md §3.11`).\n\n⚠️ The **only** permissive model in this module. Each report spreads its own figures\nat the top level — `daily-sales` has `gross`/`net`/`by_day`, `stock-position` has\n`rows` — so `extra=\"forbid\"` would make one model impossible. The envelope is what\nevery report shares and what the client relies on; the per-report figures are typed\nwhere a screen renders them field by field (`DailySalesOut`)."
       },
       "ResetPasswordRequest": {
         "properties": {
@@ -18894,7 +21297,7 @@
           "kind"
         ],
         "title": "StockEntryMatchOut",
-        "description": "What saving this row would do, answered before anything is written.\n\n`kind` is one of:\n\n| `kind` | Meaning |\n|---|---|\n| `new` | No product has this name; saving creates one |\n| `existing` | One active product matches; saving **adds** to its stock |\n| `ambiguous` | Two or more match \u2014 the user must pick, nothing is guessed |\n| `inactive` | The match is withdrawn from the catalog; reactivate it first |"
+        "description": "What saving this row would do, answered before anything is written.\n\n`kind` is one of:\n\n| `kind` | Meaning |\n|---|---|\n| `new` | No product has this name; saving creates one |\n| `existing` | One active product matches; saving **adds** to its stock |\n| `ambiguous` | Two or more match — the user must pick, nothing is guessed |\n| `inactive` | The match is withdrawn from the catalog; reactivate it first |"
       },
       "StockEntryRequest": {
         "properties": {
@@ -18906,6 +21309,11 @@
             "maxItems": 200,
             "minItems": 1,
             "title": "Entries"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "sheet"
           }
         },
         "additionalProperties": false,
@@ -19017,7 +21425,7 @@
           "stock_qty"
         ],
         "title": "StockEntryRow",
-        "description": "One row of the owner's four-column sheet: Item \u00b7 Price \u00b7 Min Qty \u00b7 Stock Qty."
+        "description": "One row of the owner's four-column sheet: Item · Price · Min Qty · Stock Qty."
       },
       "StockMovementOut": {
         "properties": {
@@ -19442,7 +21850,7 @@
           "device"
         ],
         "title": "UnattendedRequest",
-        "description": "No credentials \u2014 the device is the only thing the caller supplies."
+        "description": "No credentials — the device is the only thing the caller supplies."
       },
       "UnitOut": {
         "properties": {
@@ -19546,6 +21954,42 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WaitingItemOut": {
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Product Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "selling_price": {
+            "type": "string",
+            "title": "Selling Price"
+          },
+          "quantity_sold": {
+            "type": "string",
+            "title": "Quantity Sold"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product_id",
+          "name",
+          "selling_price",
+          "quantity_sold",
+          "quantity"
+        ],
+        "title": "WaitingItemOut",
+        "description": "Created while billing and not added to stock yet."
       },
       "WarningOut": {
         "properties": {

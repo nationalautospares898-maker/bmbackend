@@ -377,6 +377,12 @@ class NotificationKind(StrEnum):
     STOCK_REMINDER = "stock_reminder"
     ORDER_REMINDER = "order_reminder"
     CUSTOM_REMINDER = "custom_reminder"
+    #: Added by migration `0031` (owner request, 2026-12-18). A part the cashier typed
+    #: onto a bill that the shop had never stocked: it now exists, it has stock, and it
+    #: is on no shelf, so nobody can be told where to find it. Distinct from
+    #: `STOCK_REMINDER`, which is "go and check your stock" — this one names one
+    #: specific part and is resolved by giving it an address, never by looking at it.
+    STOCK_PLACEMENT = "stock_placement"
 
 
 class NotificationStatus(StrEnum):

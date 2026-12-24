@@ -63,6 +63,14 @@ class AuditAction(StrEnum):
     PRODUCT_UPDATED = "product.updated"
     PRODUCT_PRICE_OVERRIDDEN = "product.price_overridden"
     PRODUCT_DEACTIVATED = "product.deactivated"
+    PRODUCT_RESTORED = "product.restored"
+
+    # storage locations (where a part is kept — never how many; see models/storage.py)
+    LOCATION_CREATED = "location.created"
+    LOCATION_UPDATED = "location.updated"
+    LOCATION_DELETED = "location.deleted"
+    PRODUCT_PLACED = "product.placed"
+    PRODUCT_UNPLACED = "product.unplaced"
 
     # inventory
     INVENTORY_ADJUSTED = "inventory.adjusted"

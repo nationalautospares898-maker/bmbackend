@@ -55,6 +55,7 @@ from bm.domain.audit.service import AuditAction
 from bm.domain.auth.permissions import Permission
 from bm.domain.catalog.service import CatalogService
 from bm.domain.inventory.service import InventoryService, MovementRequest
+from bm.domain.notifications import service as notifications
 from bm.domain.shared.context import AuthContext
 from bm.domain.shared.errors import ProductInactive, ValidationFailed
 from bm.domain.shared.money import (
@@ -65,7 +66,7 @@ from bm.domain.shared.money import (
 )
 from bm.domain.shared.normalize import normalize_name
 from bm.domain.shared.quantity import UnitSpec, validate_quantity
-from bm.infra.db.enums import MovementReason
+from bm.infra.db.enums import MovementReason, NotificationKind, NotificationSeverity
 
 #: `source_type` on every movement this module writes. Distinguishes a sheet arrival
 #: from a reasoned correction (`adjustment`) and from the seed (`seed`) when the
@@ -76,6 +77,26 @@ SOURCE_TYPE = "stock_entry"
 #: a spare part is counted in pieces. `PCS` is integer-only, which is also the strict
 #: choice: refusing `2.5` pieces is recoverable, accepting it is not.
 DEFAULT_UNIT_CODE = "PCS"
+
+
+class EntrySource:
+    """Where the rows came from. Strings, because they cross the API boundary.
+
+    The arithmetic is identical either way — a part arrives and the stock goes up — and
+    deliberately so: there is one stock-entry engine, not two. What differs is the
+    **follow-up**. A sheet is filled in the Stock area with the godams on screen, so
+    whoever typed it can put the part on a shelf in the same minute. A counter entry
+    happens mid-bill with a customer waiting, and the part is left stocked but
+    addressless — so that one, and only that one, raises `stock_placement` for the owner
+    to resolve later (owner request, 2026-12-18).
+    """
+
+    SHEET = "sheet"
+    COUNTER = "counter"
+
+
+#: Accepted values of `source`, for the router's validation and nothing else.
+ENTRY_SOURCES: tuple[str, ...] = (EntrySource.SHEET, EntrySource.COUNTER)
 
 #: One save is one sheet. Bounded so a scripted caller cannot hold a write transaction
 #: open across thousands of products.
@@ -158,6 +179,8 @@ class StockEntryService:
             raise ValidationFailed({"item": "Type the item name."})
 
         matches = self._catalog.find_by_exact_name(ctx, clean)
+        # A deleted twin is not a second candidate for goods arriving today.
+        matches = [match for match in matches if match[2]] or matches
 
         if not matches:
             return StockEntryMatch(kind=MatchKind.NEW)
@@ -196,7 +219,13 @@ class StockEntryService:
 
     # --- the write path -------------------------------------------------------
 
-    def record(self, ctx: AuthContext, entries: list[StockEntryInput]) -> list[StockEntryResult]:
+    def record(
+        self,
+        ctx: AuthContext,
+        entries: list[StockEntryInput],
+        *,
+        source: str = EntrySource.SHEET,
+    ) -> list[StockEntryResult]:
         """Apply a whole sheet, or none of it.
 
         **All or nothing.** Every row is validated and resolved before any of them is
@@ -208,6 +237,12 @@ class StockEntryService:
         movements either both exist or neither does. Called behind an
         `Idempotency-Key`, which is what makes a double-click or a retried request one
         delivery rather than two.
+
+        `source` changes **nothing about the stock arithmetic** — see `EntrySource`. It
+        records where the row came from in the audit trail, and a part newly created from
+        the counter additionally raises `stock_placement` so the Stock area can ask for
+        its address later. An existing part never raises it: it already has a shelf, or
+        it is already in the "needs an address" list from the first time.
         """
         # Re-asserted here as well as on the route: a sheet row writes a product *and*
         # stock, and an internal caller must not be able to do either by going around
@@ -216,6 +251,8 @@ class StockEntryService:
         ctx.require(Permission.INVENTORY_ADJUST)
         branch_id = ctx.requires_branch
 
+        if source not in ENTRY_SOURCES:
+            raise ValidationFailed({"source": "Unknown entry source."})
         if not entries:
             raise ValidationFailed({"entries": "Add at least one item."})
         if len(entries) > MAX_ENTRIES_PER_BATCH:
@@ -288,8 +325,8 @@ class StockEntryService:
                 )
             if match.kind == MatchKind.INACTIVE:
                 raise ProductInactive(
-                    f"{clean_name!r} is no longer stocked. Make it active again before "
-                    "adding stock to it."
+                    f"{clean_name!r} was deleted from stock. Restore it from Deleted items "
+                    "before adding stock to it."
                 )
 
             unit = (
@@ -358,7 +395,11 @@ class StockEntryService:
                 action=AuditAction.INVENTORY_ADJUSTED,
                 entity_type="product",
                 entity_id=product_id,
-                reason="Stock entry sheet",
+                reason=(
+                    "New item entered while billing"
+                    if source == EntrySource.COUNTER
+                    else "Stock entry sheet"
+                ),
                 before={"quantity": format(quantity_before, "f")},
                 after={
                     "quantity": format(quantity_after, "f"),
@@ -367,10 +408,36 @@ class StockEntryService:
                     "min_qty": format(min_qty, "f"),
                     "reason_code": str(reason),
                     "source_type": SOURCE_TYPE,
+                    "entry_source": source,
                     "movement_id": str(movement_id),
                     "created_product": match.kind == MatchKind.NEW,
                 },
             )
+
+            if source == EntrySource.COUNTER and match.kind == MatchKind.NEW:
+                # The part now exists and has stock; what it has not got is a shelf. This
+                # is the "you entered this on a bill — where does it live?" prompt the
+                # owner asked for, and it is raised here rather than at finalisation
+                # because this is the moment the product came into existence. The sale
+                # may still be abandoned; the part, and the stock, remain either way.
+                #
+                # `notify_once` rather than `notify`: a cashier who sells the same new
+                # part on three bills before anybody files it should get one prompt, not
+                # three, and `0025`'s partial unique index makes that a database
+                # guarantee rather than a check-then-insert race.
+                notifications.notify_once(
+                    self._session,
+                    business_id=ctx.business_id,
+                    kind=NotificationKind.STOCK_PLACEMENT,
+                    severity=NotificationSeverity.INFO,
+                    title=f"Where is {clean_name} kept?",
+                    body=(
+                        f"{clean_name} was added while billing and is not on any shelf "
+                        "yet. Open Stock to put it in a godam, rack and shelf."
+                    ),
+                    entity_type="product",
+                    entity_id=product_id,
+                )
 
             results.append(
                 StockEntryResult(
