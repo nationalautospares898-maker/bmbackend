@@ -76,7 +76,9 @@ def db_read() -> Iterator[Session]:
 
 SettingsDep = Annotated[Settings, Depends(settings_dep)]
 ClockDep = Annotated[Clock, Depends(clock_dep)]
-WriteSession = Annotated[Session, Depends(db_write)]
+#: `scope="function"` ends the transaction **before** the response is sent. The default for
+#: a `yield` dependency is after it, which tells the client "saved" ahead of the commit.
+WriteSession = Annotated[Session, Depends(db_write, scope="function")]
 ReadSession = Annotated[Session, Depends(db_read)]
 
 
