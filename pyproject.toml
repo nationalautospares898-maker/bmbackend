@@ -33,6 +33,7 @@ dependencies = [
     "pyjwt>=2.9,<3",
     "python-multipart>=0.0.18,<0.1",
     "openpyxl>=3.1,<4",
+    "httpx>=0.27,<0.29",
     "psycopg2-binary>=2.9.13",
 ]
 
@@ -45,7 +46,6 @@ dev = [
     "pytest>=9.0.3,<10",
     "pytest-cov>=6.0,<8",
     "hypothesis>=6.112,<7",
-    "httpx>=0.27,<0.29",
     "ruff>=0.8,<0.16",
     "mypy>=1.13,<2",
     "import-linter>=2.1,<3",
