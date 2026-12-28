@@ -253,6 +253,9 @@ def api_settings() -> Settings:
         enable_api_docs=False,
         access_token_ttl_seconds=900,
         refresh_token_ttl_days=30,
+        imagekit_public_key=None,
+        imagekit_private_key=None,
+        imagekit_url_endpoint=None,
         # The API now runs the recurring-job scheduler in-process (owner request,
         # 2026-11-22). It must be off here: a background loop enqueueing jobs and firing
         # reminders against the same database the test is asserting on would make every

@@ -170,6 +170,7 @@ class StockRow:
     reorder_level: Decimal | None
     sku: str | None
     default_selling_price: Decimal
+    mrp: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -482,6 +483,7 @@ class InventoryService:
         *,
         product_ids: list[uuid.UUID] | None = None,
         low_stock_only: bool = False,
+        missing_mrp_only: bool = False,
         limit: int = 200,
     ) -> list[StockRow]:
         """One row per product held at the caller's branch.
@@ -505,6 +507,7 @@ class InventoryService:
                 Product.reorder_level,
                 Product.sku,
                 Product.default_selling_price,
+                Product.mrp,
             )
             .join(Product, Product.id == InventoryBalance.product_id)
             .where(
@@ -536,6 +539,8 @@ class InventoryService:
                 Product.reorder_level.is_not(None),
                 InventoryBalance.quantity <= Product.reorder_level,
             )
+        if missing_mrp_only:
+            query = query.where(Product.mrp.is_(None))
         return [
             StockRow(
                 product_id=r[0],
@@ -544,9 +549,29 @@ class InventoryService:
                 reorder_level=r[3],
                 sku=r[4],
                 default_selling_price=r[5],
+                mrp=r[6],
             )
             for r in self._session.execute(query).all()
         ]
+
+    def missing_mrp_count(self, ctx: AuthContext) -> int:
+        """Count active stocked products at this branch whose MRP has not been entered."""
+        ctx.require(Permission.CATALOG_READ)
+        from bm.infra.db.models.catalog import Product
+
+        return int(
+            self._session.execute(
+                select(func.count())
+                .select_from(InventoryBalance)
+                .join(Product, Product.id == InventoryBalance.product_id)
+                .where(
+                    InventoryBalance.business_id == ctx.business_id,
+                    InventoryBalance.branch_id == ctx.requires_branch,
+                    Product.is_active.is_(True),
+                    Product.mrp.is_(None),
+                )
+            ).scalar_one()
+        )
 
     def movements(
         self,

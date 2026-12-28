@@ -44,6 +44,7 @@ class ProductCreateRequest(StrictModel):
     name: str = Field(min_length=1, max_length=200)
     unit_code: str = Field(min_length=1, max_length=16)
     default_selling_price: str
+    mrp: str | None = None
     sku: str | None = Field(default=None, max_length=64)
     barcode: str | None = Field(default=None, max_length=64)
     brand: str | None = Field(default=None, max_length=200)
@@ -60,6 +61,7 @@ class ProductUpdateRequest(StrictModel):
     sku: str | None = Field(default=None, max_length=64)
     barcode: str | None = Field(default=None, max_length=64)
     default_selling_price: str | None = None
+    mrp: str | None = None
     cost_price: str | None = None
     reorder_level: str | None = None
     hsn_code: str | None = Field(default=None, max_length=16)
@@ -96,6 +98,7 @@ def product_dict(view: ProductView, *, as_of: str, may_see_cost: bool) -> dict[s
         "category": view.category,
         "unit": {"code": view.unit_code, "allows_fraction": view.unit_allows_fraction},
         "default_selling_price": view.default_selling_price,
+        "mrp": view.mrp,
         "stock": (
             {"branch_quantity": view.branch_quantity, "as_of": as_of}
             if view.branch_quantity is not None
@@ -214,6 +217,7 @@ def create_product(
         name=body.name,
         unit_code=body.unit_code,
         default_selling_price=body.default_selling_price,
+        mrp=body.mrp,
         sku=body.sku,
         barcode=body.barcode,
         brand=body.brand,
@@ -236,19 +240,20 @@ def update_product(
     ctx: Annotated[CurrentContext, Depends(require(Permission.CATALOG_WRITE))],
 ) -> dict[str, Any]:
     """A price change is audited with before/after values (FR-AUDIT-003, T-2)."""
-    view = CatalogService(session).update_product(
-        ctx,
-        product_id,
-        name=body.name,
-        sku=body.sku,
-        barcode=body.barcode,
-        default_selling_price=body.default_selling_price,
-        cost_price=body.cost_price,
-        reorder_level=body.reorder_level,
-        hsn_code=body.hsn_code,
-        brand=body.brand,
-        category=body.category,
-    )
+    update_kwargs: dict[str, Any] = {
+        "name": body.name,
+        "sku": body.sku,
+        "barcode": body.barcode,
+        "default_selling_price": body.default_selling_price,
+        "cost_price": body.cost_price,
+        "reorder_level": body.reorder_level,
+        "hsn_code": body.hsn_code,
+        "brand": body.brand,
+        "category": body.category,
+    }
+    if "mrp" in body.model_fields_set:
+        update_kwargs["mrp"] = body.mrp
+    view = CatalogService(session).update_product(ctx, product_id, **update_kwargs)
     return product_dict(
         view, as_of=stock_as_of(), may_see_cost=ctx.has(Permission.CATALOG_COST_READ)
     )

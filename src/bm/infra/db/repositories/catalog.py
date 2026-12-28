@@ -44,6 +44,7 @@ class ProductRow:
     unit_allows_fraction: bool
     unit_decimal_places: int
     default_selling_price: Decimal
+    mrp: Decimal | None
     last_cost_price: Decimal | None
     reorder_level: Decimal | None
     hsn_code: str | None
@@ -269,7 +270,7 @@ SEARCH_SQL = text(
          ORDER BY 2 DESC, 4 DESC, 5, 1
          LIMIT :row_cap
     )
-    SELECT p.id, p.name, p.sku, p.barcode, p.default_selling_price, p.last_cost_price,
+    SELECT p.id, p.name, p.sku, p.barcode, p.default_selling_price, p.mrp, p.last_cost_price,
            p.reorder_level, p.hsn_code, p.tax_group_id, p.is_active,
            b.name AS brand_name, c.name AS category_name,
            u.code AS unit_code, u.allows_fraction, u.decimal_places,
@@ -503,6 +504,7 @@ class CatalogRepository:
             unit_allows_fraction=allows_fraction,
             unit_decimal_places=places,
             default_selling_price=product.default_selling_price,
+            mrp=product.mrp,
             last_cost_price=product.last_cost_price,
             reorder_level=product.reorder_level,
             hsn_code=product.hsn_code,
@@ -599,6 +601,7 @@ class CatalogRepository:
                 unit_allows_fraction=r.allows_fraction,
                 unit_decimal_places=r.decimal_places,
                 default_selling_price=r.default_selling_price,
+                mrp=r.mrp,
                 last_cost_price=r.last_cost_price,
                 reorder_level=r.reorder_level,
                 hsn_code=r.hsn_code,

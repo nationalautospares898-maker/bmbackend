@@ -75,6 +75,8 @@ class ProductOut(Out):
     category: str | None
     unit: UnitOut
     default_selling_price: MoneyStr
+    #: Maximum Retail Price (`null` when not yet entered — never fabricated from price).
+    mrp: MoneyStr | None = None
     stock: StockOut | None
     is_active: bool
     is_low_stock: bool
@@ -688,10 +690,15 @@ class StockBalanceOut(Out):
     #: request. Never a cost price: that needs `catalog.read.cost` and is absent from this
     #: shape entirely (FR-CAT-004).
     default_selling_price: MoneyStr | None = None
+    #: Maximum Retail Price (`null` until entered by the owner).
+    mrp: MoneyStr | None = None
+    image_count: int = 0
+    primary_image_url: str | None = None
 
 
 class StockBalancesOut(Out):
     items: list[StockBalanceOut]
+    missing_mrp_count: int = 0
     as_of: datetime
 
 
@@ -1205,6 +1212,10 @@ class PlacedProductOut(Out):
     #: How many shelves this part is on in total, so a shelf view can say "also kept
     #: elsewhere" instead of implying this is the only place.
     placement_count: int
+    #: Maximum Retail Price (`null` when not yet entered).
+    mrp: MoneyStr | None = None
+    image_count: int = 0
+    primary_image_url: str | None = None
 
 
 class PlacedProductListOut(Out):
@@ -1224,6 +1235,8 @@ class PlacementPathOut(Out):
     rack_name: str
     godam_id: uuid.UUID
     godam_name: str
+    #: Compact location code derived from godam sequence, current rack name, and shelf number.
+    code: str = ""
 
 
 class PlacementPathListOut(Out):
@@ -1252,6 +1265,39 @@ class ProductLocationGroupOut(Out):
 
 class ProductLocationsOut(Out):
     items: list[ProductLocationGroupOut]
+
+
+class ProductImageOut(Out):
+    id: uuid.UUID
+    product_id: uuid.UUID
+    provider: str
+    url: str
+    thumbnail_url: str | None = None
+    format: str | None = None
+    mime_type: str
+    width: int | None = None
+    height: int | None = None
+    size_bytes: int
+    display_order: int
+    created_at: datetime
+
+
+class ProductImageListOut(Out):
+    items: list[ProductImageOut]
+    configured: bool
+    max_bytes: int
+    allowed_mime_types: list[str]
+
+
+class ProductImageUploadAuthOut(Out):
+    public_key: str
+    upload_url: str
+    token: str
+    expire: int
+    signature: str
+    folder: str
+    max_bytes: int
+    allowed_mime_types: list[str]
 
 
 # --- errors -------------------------------------------------------------------

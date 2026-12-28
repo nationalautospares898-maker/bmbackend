@@ -1105,10 +1105,10 @@ def test_for_products_returns_compact_codes_for_billing(
     by_product = {row["product_id"]: row["locations"] for row in resp.json()["items"]}
 
     assert unplaced not in by_product
-    assert [loc["code"] for loc in by_product[placed_one]] == ["G1R3S2"]
+    assert [loc["code"] for loc in by_product[placed_one]] == ["G1Filter Row2"]
     assert by_product[placed_one][0]["godam_name"] == "Main Store"
     assert by_product[placed_one][0]["rack_name"] == "Filter Row"
-    assert [loc["code"] for loc in by_product[placed_two]] == ["G1R1S1", "G1R3S2"]
+    assert [loc["code"] for loc in by_product[placed_two]] == ["G1R1S1", "G1Filter Row2"]
 
     bad = api_client.get(
         "/api/v1/locations/for-products",

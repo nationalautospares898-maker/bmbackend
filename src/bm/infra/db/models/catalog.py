@@ -204,6 +204,9 @@ class Product(Base):
     hsn_code: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     default_selling_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, nullable=False)
+    #: Maximum Retail Price (owner feature, 2026-12-28). Separate from the selling
+    #: price and strictly nullable — never fabricated from `default_selling_price`.
+    mrp: Mapped[Decimal | None] = mapped_column(UNIT_PRICE, nullable=True)
     #: Visible only with `catalog.cost.read`, and **omitted** from the response rather
     #: than nulled, so a careless client render cannot leak it (FR-CAT-004).
     last_cost_price: Mapped[Decimal | None] = mapped_column(UNIT_PRICE, nullable=True)
@@ -223,8 +226,14 @@ class Product(Base):
 
     __table_args__ = (
         CheckConstraint("default_selling_price >= 0", name="ck_products__price_nonneg"),
+        CheckConstraint("mrp IS NULL OR mrp >= 0", name="ck_products__mrp_nonneg"),
         CheckConstraint(
             "deleted_at IS NULL OR NOT is_active", name="ck_products__deleted_is_inactive"
+        ),
+        Index(
+            "ix_products__missing_mrp",
+            "business_id",
+            postgresql_where=text("is_active AND mrp IS NULL"),
         ),
         Index(
             "uq_products__business_sku",
@@ -239,6 +248,63 @@ class Product(Base):
             "barcode",
             unique=True,
             postgresql_where=text("barcode IS NOT NULL"),
+        ),
+    )
+
+
+class ProductImage(Base):
+    """Product image metadata stored in PostgreSQL; binary files live in ImageKit.
+
+    Multiple images are supported per canonical `products.id` and shared across Stock
+    and Inventory. Private provider keys never leave the backend.
+    """
+
+    __tablename__ = "product_images"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    business_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("businesses.id", ondelete="RESTRICT"), nullable=False
+    )
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False
+    )
+    provider: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default=text("'imagekit'")
+    )
+    provider_file_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    provider_file_path: Mapped[str] = mapped_column(String(500), nullable=False)
+    url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    thumbnail_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    format: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    mime_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    display_order: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    created_at: Mapped[datetime] = created_at_column()
+
+    __table_args__ = (
+        CheckConstraint("size_bytes > 0", name="ck_product_images__size_positive"),
+        CheckConstraint("display_order >= 0", name="ck_product_images__order_nonneg"),
+        CheckConstraint(
+            "mime_type IN ('image/jpeg', 'image/png', 'image/webp')",
+            name="ck_product_images__mime",
+        ),
+        UniqueConstraint(
+            "business_id",
+            "provider",
+            "provider_file_id",
+            name="uq_product_images__provider_file",
+        ),
+        Index(
+            "ix_product_images__product_order",
+            "business_id",
+            "product_id",
+            "display_order",
+            "created_at",
         ),
     )
 

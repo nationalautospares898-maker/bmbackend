@@ -23,6 +23,7 @@ _ROUTER_MODULES: tuple[str, ...] = (
     "admin",  # M3 — users and devices
     "settings",  # M4 — business rules the owner can change without a deploy
     "catalog",  # M5 — products, aliases, search
+    "product_images",  # Multiple product images via ImageKit (owner feature, 2026-12-28)
     "inventory",  # M6 — balances, ledger, adjustments, reconciliation
     "new_items",  # Items created while billing (owner request, 2026-12-23)
     "customers",  # M7

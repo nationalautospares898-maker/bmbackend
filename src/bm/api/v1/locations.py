@@ -34,7 +34,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import Field
 
-from bm.api.deps import CurrentContext, ReadSession, WriteSession, require
+from bm.api.deps import CurrentContext, ReadSession, SettingsDep, WriteSession, require
 from bm.api.v1.schemas.common import StrictModel
 from bm.api.v1.schemas.responses import (
     LocationListOut,
@@ -44,6 +44,7 @@ from bm.api.v1.schemas.responses import (
     ProductLocationsOut,
 )
 from bm.domain.auth.permissions import Permission
+from bm.domain.catalog.images import ProductImageService, ProductImageSummary
 from bm.domain.locations.service import (
     MAX_GRID_COORDINATE,
     MAX_NAME_LENGTH,
@@ -113,7 +114,7 @@ def _location_dict(view: LocationView) -> dict[str, Any]:
     }
 
 
-def _product_dict(row: PlacedProduct) -> dict[str, Any]:
+def _product_dict(row: PlacedProduct, summary: ProductImageSummary | None = None) -> dict[str, Any]:
     return {
         "product_id": str(row.product_id),
         "name": row.name,
@@ -125,6 +126,26 @@ def _product_dict(row: PlacedProduct) -> dict[str, Any]:
             format(row.reorder_level, "f") if row.reorder_level is not None else None
         ),
         "placement_count": row.placement_count,
+        "mrp": format(row.mrp, "f") if row.mrp is not None else None,
+        "image_count": summary.image_count if summary else 0,
+        "primary_image_url": summary.primary_image_url if summary else None,
+    }
+
+
+def _product_list_response(
+    rows: list[PlacedProduct],
+    *,
+    session: ReadSession,
+    settings: SettingsDep,
+    ctx: CurrentContext,
+    limit: int,
+) -> dict[str, Any]:
+    summaries = ProductImageService(session, settings).summaries_for_products(
+        ctx, [row.product_id for row in rows]
+    )
+    return {
+        "items": [_product_dict(row, summaries.get(row.product_id)) for row in rows],
+        "page": {"next_cursor": None, "has_more": False, "limit": limit},
     }
 
 
@@ -134,6 +155,7 @@ def _product_dict(row: PlacedProduct) -> dict[str, Any]:
 @router.get("/unplaced", responses={200: {"model": PlacedProductListOut}})
 def list_unplaced_products(
     session: ReadSession,
+    settings: SettingsDep,
     ctx: Annotated[CurrentContext, Depends(require(Permission.CATALOG_READ))],
     limit: Annotated[int, Query(ge=1, le=MAX_SHELF_ITEMS)] = MAX_SHELF_ITEMS,
 ) -> dict[str, Any]:
@@ -144,15 +166,13 @@ def list_unplaced_products(
     does not know about is how parts get lost.
     """
     rows = LocationService(session).unplaced_products(ctx, limit=limit)
-    return {
-        "items": [_product_dict(row) for row in rows],
-        "page": {"next_cursor": None, "has_more": False, "limit": limit},
-    }
+    return _product_list_response(rows, session=session, settings=settings, ctx=ctx, limit=limit)
 
 
 @router.get("/awaiting-placement", responses={200: {"model": PlacedProductListOut}})
 def list_products_awaiting_placement(
     session: ReadSession,
+    settings: SettingsDep,
     ctx: Annotated[CurrentContext, Depends(require(Permission.CATALOG_READ))],
     limit: Annotated[int, Query(ge=1, le=MAX_SHELF_ITEMS)] = MAX_SHELF_ITEMS,
 ) -> dict[str, Any]:
@@ -169,10 +189,7 @@ def list_products_awaiting_placement(
     it, from both.
     """
     rows = LocationService(session).awaiting_placement(ctx, limit=limit)
-    return {
-        "items": [_product_dict(row) for row in rows],
-        "page": {"next_cursor": None, "has_more": False, "limit": limit},
-    }
+    return _product_list_response(rows, session=session, settings=settings, ctx=ctx, limit=limit)
 
 
 @router.get("/for-product", responses={200: {"model": PlacementPathListOut}})
@@ -199,6 +216,7 @@ def list_placements_for_product(
                 "rack_name": path.rack_name,
                 "godam_id": str(path.godam_id),
                 "godam_name": path.godam_name,
+                "code": path.code,
             }
             for path in paths
         ]
@@ -377,6 +395,7 @@ def delete_location(
 def list_shelf_items(
     location_id: uuid.UUID,
     session: ReadSession,
+    settings: SettingsDep,
     ctx: Annotated[CurrentContext, Depends(require(Permission.CATALOG_READ))],
     limit: Annotated[int, Query(ge=1, le=MAX_SHELF_ITEMS)] = MAX_SHELF_ITEMS,
 ) -> dict[str, Any]:
@@ -391,10 +410,7 @@ def list_shelf_items(
     rows faster than it can ask the server to.
     """
     rows = LocationService(session).shelf_contents(ctx, location_id, limit=limit)
-    return {
-        "items": [_product_dict(row) for row in rows],
-        "page": {"next_cursor": None, "has_more": False, "limit": limit},
-    }
+    return _product_list_response(rows, session=session, settings=settings, ctx=ctx, limit=limit)
 
 
 @router.post(

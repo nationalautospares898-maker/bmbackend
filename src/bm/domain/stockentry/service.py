@@ -111,6 +111,7 @@ class StockEntryInput:
     price: object
     min_qty: object
     stock_qty: object
+    mrp: object | None = None
 
 
 class MatchKind:
@@ -344,7 +345,9 @@ class StockEntryService:
             clean_name = entry.item.strip()
 
             if match.kind == MatchKind.NEW:
-                product_id = self._create(ctx, clean_name, price=price, min_qty=min_qty)
+                product_id = self._create(
+                    ctx, clean_name, price=price, min_qty=min_qty, mrp=entry.mrp
+                )
                 quantity_before = ZERO
                 # A part the shop has never held: its first figure is opening stock, which
                 # is what the owner's own sheet calls it.
@@ -358,12 +361,21 @@ class StockEntryService:
                 # Price and minimum follow the sheet — the row the owner just typed is the
                 # current intent — and go through `update_product`, so a price change is
                 # audited with before/after like any other (FR-AUDIT-003).
-                self._catalog.update_product(
-                    ctx,
-                    product_id,
-                    default_selling_price=price,
-                    reorder_level=min_qty,
-                )
+                if entry.mrp is not None and str(entry.mrp).strip() != "":
+                    self._catalog.update_product(
+                        ctx,
+                        product_id,
+                        default_selling_price=price,
+                        mrp=entry.mrp,
+                        reorder_level=min_qty,
+                    )
+                else:
+                    self._catalog.update_product(
+                        ctx,
+                        product_id,
+                        default_selling_price=price,
+                        reorder_level=min_qty,
+                    )
                 reason = MovementReason.ADJUSTMENT_INCREASE
 
             entry_id = uuid.uuid4()
@@ -455,7 +467,13 @@ class StockEntryService:
         return results
 
     def _create(
-        self, ctx: AuthContext, name: str, *, price: Decimal, min_qty: Decimal
+        self,
+        ctx: AuthContext,
+        name: str,
+        *,
+        price: Decimal,
+        min_qty: Decimal,
+        mrp: object | None = None,
     ) -> uuid.UUID:
         """Create the product a sheet row named, with no part code.
 
@@ -473,6 +491,7 @@ class StockEntryService:
             name=name,
             unit_code=unit_code,
             default_selling_price=price,
+            mrp=mrp,
             reorder_level=min_qty,
         )
         return product.id

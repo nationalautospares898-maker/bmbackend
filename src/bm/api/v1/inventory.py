@@ -17,7 +17,14 @@ from typing import Annotated, Any, cast
 from fastapi import APIRouter, Depends, Query
 from pydantic import Field
 
-from bm.api.deps import CurrentContext, IdempotencyKey, ReadSession, WriteSession, require
+from bm.api.deps import (
+    CurrentContext,
+    IdempotencyKey,
+    ReadSession,
+    SettingsDep,
+    WriteSession,
+    require,
+)
 from bm.api.v1.schemas.common import MoneyStr, QuantityStr, StrictModel
 from bm.api.v1.schemas.responses import (
     AdjustmentOut,
@@ -32,6 +39,7 @@ from bm.api.v1.schemas.responses import (
     StockMovementsOut,
 )
 from bm.domain.auth.permissions import Permission
+from bm.domain.catalog.images import ProductImageService
 from bm.domain.inventory.service import InventoryService
 from bm.domain.inventory.stock_count import StockCountService
 from bm.domain.shared.money import parse_decimal
@@ -64,6 +72,8 @@ class StockEntryRow(StrictModel):
     #: The quantity that **came in** — added to whatever is already on the shelf. It is
     #: not a new total, and there is no endpoint here that sets a balance.
     stock_qty: QuantityStr
+    #: Optional Maximum Retail Price. Never auto-filled from `price`.
+    mrp: MoneyStr | None = None
 
 
 class StockEntryRequest(StrictModel):
@@ -83,11 +93,22 @@ class StockEntryRequest(StrictModel):
 @router.get("/balances", responses={200: {"model": StockBalancesOut}})
 def list_balances(
     session: ReadSession,
+    settings: SettingsDep,
     ctx: Annotated[CurrentContext, Depends(require(Permission.CATALOG_READ))],
     low_stock_only: bool = False,
+    missing_mrp_only: bool = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 200,
 ) -> dict[str, Any]:
-    rows = InventoryService(session).balances(ctx, low_stock_only=low_stock_only, limit=limit)
+    inventory = InventoryService(session)
+    rows = inventory.balances(
+        ctx,
+        low_stock_only=low_stock_only,
+        missing_mrp_only=missing_mrp_only,
+        limit=limit,
+    )
+    summaries = ProductImageService(session, settings).summaries_for_products(
+        ctx, [row.product_id for row in rows]
+    )
     return {
         "items": [
             {
@@ -99,9 +120,19 @@ def list_balances(
                 ),
                 "sku": row.sku,
                 "default_selling_price": format(row.default_selling_price, "f"),
+                "mrp": format(row.mrp, "f") if row.mrp is not None else None,
+                "image_count": (
+                    summaries[row.product_id].image_count if row.product_id in summaries else 0
+                ),
+                "primary_image_url": (
+                    summaries[row.product_id].primary_image_url
+                    if row.product_id in summaries
+                    else None
+                ),
             }
             for row in rows
         ],
+        "missing_mrp_count": inventory.missing_mrp_count(ctx),
         "as_of": _now(),
     }
 
@@ -293,6 +324,7 @@ def create_stock_entries(
             StockEntryInput(
                 item=row.item,
                 price=row.price,
+                mrp=row.mrp,
                 min_qty=row.min_qty,
                 stock_qty=row.stock_qty,
             )

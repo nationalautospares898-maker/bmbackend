@@ -52,6 +52,7 @@ from bm.infra.db.repositories.catalog import (
 #: Hard caps so a client asking for 10 000 rows gets the maximum, not a table scan.
 MAX_SEARCH_LIMIT = 50
 DEFAULT_SEARCH_LIMIT = 20
+_UNSET: object = object()
 
 #: FR-CAT-003: search answers from the **first** character. This is the behaviour that
 #: makes keyboard-only billing possible, so the minimum is 1, not 3.
@@ -75,6 +76,7 @@ class ProductView:
     unit_code: str
     unit_allows_fraction: bool
     default_selling_price: Decimal
+    mrp: Decimal | None
     branch_quantity: Decimal | None
     reorder_level: Decimal | None
     hsn_code: str | None
@@ -262,6 +264,7 @@ class CatalogService:
             unit_code=row.unit_code,
             unit_allows_fraction=row.unit_allows_fraction,
             default_selling_price=row.default_selling_price,
+            mrp=row.mrp,
             branch_quantity=row.branch_quantity,
             reorder_level=row.reorder_level,
             hsn_code=row.hsn_code,
@@ -280,6 +283,7 @@ class CatalogService:
         name: str,
         unit_code: str,
         default_selling_price: object,
+        mrp: object | None = None,
         sku: str | None = None,
         barcode: str | None = None,
         brand: str | None = None,
@@ -306,6 +310,18 @@ class CatalogService:
                 field_name="default_selling_price",
             ),
             field_name="default_selling_price",
+        )
+        parsed_mrp = (
+            assert_not_negative(
+                assert_scale_within(
+                    parse_decimal(mrp, field_name="mrp"),
+                    max_places=4,
+                    field_name="mrp",
+                ),
+                field_name="mrp",
+            )
+            if mrp is not None and str(mrp).strip() != ""
+            else None
         )
 
         unit = next(
@@ -342,6 +358,7 @@ class CatalogService:
             "unit_id": unit.id,
             "hsn_code": hsn_code.strip() if hsn_code and hsn_code.strip() else None,
             "default_selling_price": price,
+            "mrp": parsed_mrp,
             "last_cost_price": (
                 assert_not_negative(
                     parse_decimal(cost_price, field_name="cost_price"), field_name="cost_price"
@@ -386,6 +403,7 @@ class CatalogService:
         sku: str | None = None,
         barcode: str | None = None,
         default_selling_price: object | None = None,
+        mrp: object | None = _UNSET,
         cost_price: object | None = None,
         reorder_level: object | None = None,
         hsn_code: str | None = None,
@@ -417,6 +435,19 @@ class CatalogService:
                     field_name="default_selling_price",
                 ),
                 field_name="default_selling_price",
+            )
+        if mrp is not _UNSET:
+            values["mrp"] = (
+                assert_not_negative(
+                    assert_scale_within(
+                        parse_decimal(mrp, field_name="mrp"),
+                        max_places=4,
+                        field_name="mrp",
+                    ),
+                    field_name="mrp",
+                )
+                if mrp is not None and str(mrp).strip() != ""
+                else None
             )
         if cost_price is not None:
             values["last_cost_price"] = assert_not_negative(
@@ -463,8 +494,16 @@ class CatalogService:
             action=action,
             entity_type="product",
             entity_id=product_id,
-            before={"name": before.name, "price": str(before.default_selling_price)},
-            after={"name": after.name, "price": str(after.default_selling_price)},
+            before={
+                "name": before.name,
+                "price": str(before.default_selling_price),
+                "mrp": str(before.mrp) if before.mrp is not None else None,
+            },
+            after={
+                "name": after.name,
+                "price": str(after.default_selling_price),
+                "mrp": str(after.mrp) if after.mrp is not None else None,
+            },
         )
         return self.get(ctx, product_id)
 

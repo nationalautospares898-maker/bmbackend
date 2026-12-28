@@ -136,6 +136,16 @@ class Settings(BaseSettings):
     storage_bucket: str | None = None
     max_upload_mb: int = Field(default=10, ge=1, le=100)
 
+    # --- product images (ImageKit Free plan) ----------------------------------
+    # Private key stays strictly server-side. When any of the three required keys are
+    # blank, image endpoints report `configured: false` and refuse uploads safely
+    # without affecting billing, stock, MRP or locations.
+    imagekit_public_key: str | None = None
+    imagekit_private_key: SecretStr | None = None
+    imagekit_url_endpoint: str | None = None
+    imagekit_folder: str = "/nas-products"
+    product_image_max_mb: int = Field(default=5, ge=1, le=20)
+
     # --- observability --------------------------------------------------------
     log_level: str = "INFO"
     log_format: LogFormat = "json"
@@ -289,6 +299,19 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def product_image_max_bytes(self) -> int:
+        return self.product_image_max_mb * 1024 * 1024
+
+    @property
+    def imagekit_configured(self) -> bool:
+        return bool(
+            (self.imagekit_public_key or "").strip()
+            and self.imagekit_private_key is not None
+            and self.imagekit_private_key.get_secret_value().strip()
+            and (self.imagekit_url_endpoint or "").strip()
+        )
 
 
 def load_settings() -> Settings:

@@ -64,6 +64,7 @@ for *that* square and silently moving it would misfile the part.
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from decimal import Decimal
@@ -166,6 +167,8 @@ class PlacedProduct:
     #: Every shelf this part is on, this one included — so a shelf view can say "also in
     #: Godam 2" rather than implying the part is only here.
     placement_count: int
+    #: Product MRP (`None` when not entered yet). Read from canonical `products.mrp`.
+    mrp: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +185,7 @@ class PlacementPath:
     rack_name: str
     godam_id: uuid.UUID
     godam_name: str
+    code: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +207,28 @@ class ProductLocationCode:
 def _clean(value: str) -> str:
     """Collapse whitespace. `  Main   store ` and `Main store` are one name."""
     return " ".join(value.split())
+
+
+def format_location_code(
+    *,
+    godam_sequence_no: int,
+    rack_name: str,
+    rack_sequence_no: int,
+    shelf_sequence_no: int,
+) -> str:
+    """Single authoritative compact location-code formatter.
+
+    - Un-renamed default rack (`Rack 1`, `Rack 2`, … matching its own `sequence_no`):
+      `G{godam}R{rack}S{shelf}` (e.g. `G1R1S3`).
+    - Renamed rack (e.g. `A`, `B`, `C`):
+      `G{godam}{rack_name}{shelf}` (e.g. `G1A3`, `G1B4`, `G1C3`).
+    """
+    clean_rack = _clean(rack_name)
+    default_match = re.fullmatch(r"rack\s+(\d+)", clean_rack, flags=re.IGNORECASE)
+    if default_match and int(default_match.group(1)) == rack_sequence_no:
+        return f"G{godam_sequence_no}R{rack_sequence_no}S{shelf_sequence_no}"
+    rack_label = clean_rack or f"R{rack_sequence_no}"
+    return f"G{godam_sequence_no}{rack_label}{shelf_sequence_no}"
 
 
 def _default_name(kind: str, *, sequence_no: int, rack_no: int) -> str:
@@ -320,7 +346,7 @@ class LocationService:
 
         rows = self._session.execute(
             text(
-                " SELECT pl.product_id, pr.name, pr.sku, pr.reorder_level,"
+                " SELECT pl.product_id, pr.name, pr.sku, pr.reorder_level, pr.mrp,"
                 "        (SELECT count(*) FROM product_placements o"
                 "          WHERE o.product_id = pl.product_id) AS placement_count"
                 "   FROM product_placements pl"
@@ -353,6 +379,7 @@ class LocationService:
                 stock_quantity=balances.get(row.product_id, Decimal(0)),
                 reorder_level=row.reorder_level,
                 placement_count=int(row.placement_count),
+                mrp=row.mrp,
             )
             for row in rows
         ]
@@ -368,10 +395,10 @@ class LocationService:
         ctx.require(Permission.CATALOG_READ)
         rows = self._session.execute(
             text(
-                " SELECT s.id AS shelf_id, s.name AS shelf_name,"
+                " SELECT s.id AS shelf_id, s.name AS shelf_name, s.sequence_no AS shelf_seq,"
                 "        s.row_no, s.column_no,"
-                "        r.id AS rack_id, r.name AS rack_name,"
-                "        g.id AS godam_id, g.name AS godam_name"
+                "        r.id AS rack_id, r.name AS rack_name, r.sequence_no AS rack_seq,"
+                "        g.id AS godam_id, g.name AS godam_name, g.sequence_no AS godam_seq"
                 "   FROM product_placements pl"
                 "   JOIN storage_locations s ON s.id = pl.location_id"
                 "   JOIN storage_locations r ON r.id = s.parent_id"
@@ -396,6 +423,12 @@ class LocationService:
                 rack_name=row.rack_name,
                 godam_id=row.godam_id,
                 godam_name=row.godam_name,
+                code=format_location_code(
+                    godam_sequence_no=int(row.godam_seq),
+                    rack_name=row.rack_name,
+                    rack_sequence_no=int(row.rack_seq),
+                    shelf_sequence_no=int(row.shelf_seq),
+                ),
             )
             for row in rows
         ]
@@ -444,7 +477,12 @@ class LocationService:
                     godam_sequence_no=g_seq,
                     rack_sequence_no=r_seq,
                     shelf_sequence_no=s_seq,
-                    code=f"G{g_seq}R{r_seq}S{s_seq}",
+                    code=format_location_code(
+                        godam_sequence_no=g_seq,
+                        rack_name=row.rack_name,
+                        rack_sequence_no=r_seq,
+                        shelf_sequence_no=s_seq,
+                    ),
                 )
             )
         return grouped
@@ -487,7 +525,7 @@ class LocationService:
 
         rows = self._session.execute(
             text(
-                " SELECT pr.id AS product_id, pr.name, pr.sku, pr.reorder_level"
+                " SELECT pr.id AS product_id, pr.name, pr.sku, pr.reorder_level, pr.mrp"
                 "   FROM products pr"
                 "  WHERE pr.business_id = :business_id AND pr.is_active"
                 "    AND NOT EXISTS ("
@@ -520,6 +558,7 @@ class LocationService:
                 stock_quantity=balances.get(row.product_id, Decimal(0)),
                 reorder_level=row.reorder_level,
                 placement_count=0,
+                mrp=row.mrp,
             )
             for row in rows
         ]
@@ -563,7 +602,7 @@ class LocationService:
 
         rows = self._session.execute(
             text(
-                " SELECT pr.id AS product_id, pr.name, pr.sku, pr.reorder_level"
+                " SELECT pr.id AS product_id, pr.name, pr.sku, pr.reorder_level, pr.mrp"
                 "   FROM products pr"
                 "  WHERE pr.business_id = :business_id"
                 "    AND pr.id = ANY(:product_ids)"
@@ -597,6 +636,7 @@ class LocationService:
                 stock_quantity=balances.get(row.product_id, Decimal(0)),
                 reorder_level=row.reorder_level,
                 placement_count=0,
+                mrp=row.mrp,
             )
             for row in rows
         ]
