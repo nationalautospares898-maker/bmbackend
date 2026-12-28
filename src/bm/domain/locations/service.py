@@ -184,6 +184,22 @@ class PlacementPath:
     godam_name: str
 
 
+@dataclass(frozen=True, slots=True)
+class ProductLocationCode:
+    """Compact billing display location derived from saved `storage_locations` sequence numbers."""
+
+    shelf_id: uuid.UUID
+    shelf_name: str
+    rack_id: uuid.UUID
+    rack_name: str
+    godam_id: uuid.UUID
+    godam_name: str
+    godam_sequence_no: int
+    rack_sequence_no: int
+    shelf_sequence_no: int
+    code: str
+
+
 def _clean(value: str) -> str:
     """Collapse whitespace. `  Main   store ` and `Main store` are one name."""
     return " ".join(value.split())
@@ -384,6 +400,55 @@ class LocationService:
             for row in rows
         ]
 
+    def placements_for_products(
+        self, ctx: AuthContext, product_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[ProductLocationCode]]:
+        """Batch lookup of saved placements for Billing — one query, no N+1 requests."""
+        ctx.require(Permission.CATALOG_READ)
+        unique_ids = list(dict.fromkeys(product_ids))[:MAX_SHELF_ITEMS]
+        if not unique_ids:
+            return {}
+        rows = self._session.execute(
+            text(
+                " SELECT pl.product_id,"
+                "        s.id AS shelf_id, s.name AS shelf_name, s.sequence_no AS shelf_seq,"
+                "        r.id AS rack_id, r.name AS rack_name, r.sequence_no AS rack_seq,"
+                "        g.id AS godam_id, g.name AS godam_name, g.sequence_no AS godam_seq"
+                "   FROM product_placements pl"
+                "   JOIN products pr ON pr.id = pl.product_id AND pr.is_active"
+                "   JOIN storage_locations s ON s.id = pl.location_id"
+                "   JOIN storage_locations r ON r.id = s.parent_id"
+                "   JOIN storage_locations g ON g.id = r.parent_id"
+                "  WHERE pl.business_id = :business_id"
+                "    AND pl.product_id = ANY(:product_ids)"
+                "  ORDER BY pl.product_id, g.sequence_no, r.sequence_no, s.row_no, s.column_no"
+            ),
+            {
+                "business_id": ctx.business_id,
+                "product_ids": unique_ids,
+            },
+        ).all()
+        grouped: dict[uuid.UUID, list[ProductLocationCode]] = {}
+        for row in rows:
+            g_seq = int(row.godam_seq)
+            r_seq = int(row.rack_seq)
+            s_seq = int(row.shelf_seq)
+            grouped.setdefault(row.product_id, []).append(
+                ProductLocationCode(
+                    shelf_id=row.shelf_id,
+                    shelf_name=row.shelf_name,
+                    rack_id=row.rack_id,
+                    rack_name=row.rack_name,
+                    godam_id=row.godam_id,
+                    godam_name=row.godam_name,
+                    godam_sequence_no=g_seq,
+                    rack_sequence_no=r_seq,
+                    shelf_sequence_no=s_seq,
+                    code=f"G{g_seq}R{r_seq}S{s_seq}",
+                )
+            )
+        return grouped
+
     def unplaced_products(
         self, ctx: AuthContext, *, limit: int = MAX_SHELF_ITEMS
     ) -> list[PlacedProduct]:
@@ -393,10 +458,33 @@ class LocationService:
         omit most of the catalogue on the day the first godam is created, and a screen
         that hides what it does not know about is how parts get lost.
 
-        Inactive products are excluded: a withdrawn part is not something anybody needs
-        to go and put on a shelf.
+        Excludes:
+        - inactive/deleted products (`pr.is_active`), and
+        - billing-time new items still waiting in `Inventory -> New items` (open
+          `stock_placement` notification with no non-`counter_sale` stock-increasing
+          movement), so unregistered billing items are never mixed with registered
+          inventory products that simply need a shelf.
         """
         ctx.require(Permission.CATALOG_READ)
+        # Identify items still awaiting their first real stock count in `New items`.
+        pending_new_candidates = list(
+            dict.fromkeys(
+                notifications.unresolved_entity_ids(
+                    self._session,
+                    business_id=ctx.business_id,
+                    kind=NotificationKind.STOCK_PLACEMENT,
+                    entity_type="product",
+                    limit=MAX_TREE_SIZE,
+                )
+            )
+        )
+        stocked_candidates = (
+            InventoryService(self._session).stocked_product_ids(ctx, pending_new_candidates)
+            if pending_new_candidates
+            else set()
+        )
+        waiting_new_ids = [pid for pid in pending_new_candidates if pid not in stocked_candidates]
+
         rows = self._session.execute(
             text(
                 " SELECT pr.id AS product_id, pr.name, pr.sku, pr.reorder_level"
@@ -405,10 +493,15 @@ class LocationService:
                 "    AND NOT EXISTS ("
                 "      SELECT 1 FROM product_placements pl WHERE pl.product_id = pr.id"
                 "    )"
+                "    AND NOT (pr.id = ANY(CAST(:waiting_new_ids AS uuid[])))"
                 "  ORDER BY pr.name ASC"
                 "  LIMIT :limit"
             ),
-            {"business_id": ctx.business_id, "limit": min(limit, MAX_SHELF_ITEMS)},
+            {
+                "business_id": ctx.business_id,
+                "waiting_new_ids": waiting_new_ids,
+                "limit": min(limit, MAX_SHELF_ITEMS),
+            },
         ).all()
         if not rows:
             return []

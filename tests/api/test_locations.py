@@ -1038,3 +1038,124 @@ def test_another_tenants_location_is_not_found_rather_than_forbidden(
     )
     assert response.status_code == 404, response.text
     assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+def test_for_products_returns_compact_codes_for_billing(
+    api_client: TestClient,
+    headers: dict[str, str],
+    cashier_headers: dict[str, str],
+    migration_session: Session,
+    tenant: Tenant,
+) -> None:
+    """One batched read returns exact G/R/S codes even after renames, omits unplaced
+    items, orders multiple shelves deterministically, and writes no stock movement."""
+    g1 = _create(api_client, headers, kind="godam")
+    r1 = _create(api_client, headers, kind="rack", parent_id=g1["id"])
+    r2 = _create(api_client, headers, kind="rack", parent_id=g1["id"])
+    r3 = _create(api_client, headers, kind="rack", parent_id=g1["id"])
+    _create(api_client, headers, kind="shelf", parent_id=r3["id"])
+    shelf_g1r3s2 = _create(api_client, headers, kind="shelf", parent_id=r3["id"])
+    shelf_g1r1s1 = _create(api_client, headers, kind="shelf", parent_id=r1["id"])
+    # Rename godam and rack to confirm compact codes derive from sequence_no, not text.
+    api_client.patch(f"/api/v1/locations/{g1['id']}", headers=headers, json={"name": "Main Store"})
+    api_client.patch(f"/api/v1/locations/{r3['id']}", headers=headers, json={"name": "Filter Row"})
+    assert r2["sequence_no"] == 2
+
+    placed_one = _product(api_client, headers, name="AIR FILTER UT AL")
+    placed_two = _product(api_client, headers, name="CLUTCH PLATE")
+    unplaced = _product(api_client, headers, name="LOOSE BOLT")
+
+    assert (
+        api_client.post(
+            f"/api/v1/locations/{shelf_g1r3s2['id']}/items",
+            headers=headers,
+            json={"product_id": placed_one},
+        ).status_code
+        == 204
+    )
+    assert (
+        api_client.post(
+            f"/api/v1/locations/{shelf_g1r3s2['id']}/items",
+            headers=headers,
+            json={"product_id": placed_two},
+        ).status_code
+        == 204
+    )
+    assert (
+        api_client.post(
+            f"/api/v1/locations/{shelf_g1r1s1['id']}/items",
+            headers=headers,
+            json={"product_id": placed_two},
+        ).status_code
+        == 204
+    )
+
+    movements_before = migration_session.execute(
+        text("SELECT count(*) FROM stock_movements WHERE business_id = :bid"),
+        {"bid": tenant.business_id},
+    ).scalar_one()
+
+    # Cashier holds catalog.read and must be able to see locations while billing.
+    resp = api_client.get(
+        "/api/v1/locations/for-products",
+        headers=cashier_headers,
+        params={"product_ids": f"{placed_one},{placed_two},{unplaced},{placed_one}"},
+    )
+    assert resp.status_code == 200, resp.text
+    by_product = {row["product_id"]: row["locations"] for row in resp.json()["items"]}
+
+    assert unplaced not in by_product
+    assert [loc["code"] for loc in by_product[placed_one]] == ["G1R3S2"]
+    assert by_product[placed_one][0]["godam_name"] == "Main Store"
+    assert by_product[placed_one][0]["rack_name"] == "Filter Row"
+    assert [loc["code"] for loc in by_product[placed_two]] == ["G1R1S1", "G1R3S2"]
+
+    bad = api_client.get(
+        "/api/v1/locations/for-products",
+        headers=headers,
+        params={"product_ids": "not-a-uuid"},
+    )
+    assert bad.status_code == 422
+
+    movements_after = migration_session.execute(
+        text("SELECT count(*) FROM stock_movements WHERE business_id = :bid"),
+        {"bid": tenant.business_id},
+    ).scalar_one()
+    assert movements_after == movements_before
+
+
+def test_unplaced_excludes_billing_new_items_until_added_to_stock(
+    api_client: TestClient, headers: dict[str, str]
+) -> None:
+    """A new item created mid-bill stays in New items, not mixed into Not kept anywhere
+    yet, until it receives its first real stock count."""
+    created = api_client.post(
+        "/api/v1/inventory/new-items",
+        headers=headers,
+        json={"name": "TEMP BILL PART"},
+    )
+    assert created.status_code == 201, created.text
+    product_id = created.json()["product"]["id"]
+
+    existing_id = _product(api_client, headers, name="EXISTING UNPLACED PART")
+
+    unplaced_before = {
+        row["product_id"]
+        for row in api_client.get("/api/v1/locations/unplaced", headers=headers).json()["items"]
+    }
+    assert existing_id in unplaced_before
+    assert product_id not in unplaced_before
+
+    # Once counted into stock, it becomes a genuine inventory product needing a shelf.
+    added = api_client.post(
+        f"/api/v1/inventory/new-items/{product_id}:add-to-stock",
+        headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+        json={"price": "120", "min_qty": "5", "stock_qty": "10"},
+    )
+    assert added.status_code == 200, added.text
+
+    unplaced_after = {
+        row["product_id"]
+        for row in api_client.get("/api/v1/locations/unplaced", headers=headers).json()["items"]
+    }
+    assert product_id in unplaced_after

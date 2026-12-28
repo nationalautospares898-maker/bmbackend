@@ -1230,6 +1230,30 @@ class PlacementPathListOut(Out):
     items: list[PlacementPathOut]
 
 
+class ProductLocationCodeOut(Out):
+    """One compact placement code for billing display, preserving godam, rack and shelf."""
+
+    code: str
+    shelf_id: uuid.UUID
+    shelf_name: str
+    rack_id: uuid.UUID
+    rack_name: str
+    godam_id: uuid.UUID
+    godam_name: str
+    godam_sequence_no: int
+    rack_sequence_no: int
+    shelf_sequence_no: int
+
+
+class ProductLocationGroupOut(Out):
+    product_id: uuid.UUID
+    locations: list[ProductLocationCodeOut]
+
+
+class ProductLocationsOut(Out):
+    items: list[ProductLocationGroupOut]
+
+
 # --- errors -------------------------------------------------------------------
 
 

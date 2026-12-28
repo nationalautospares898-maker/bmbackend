@@ -41,6 +41,7 @@ from bm.api.v1.schemas.responses import (
     LocationOut,
     PlacedProductListOut,
     PlacementPathListOut,
+    ProductLocationsOut,
 )
 from bm.domain.auth.permissions import Permission
 from bm.domain.locations.service import (
@@ -52,6 +53,7 @@ from bm.domain.locations.service import (
     LocationView,
     PlacedProduct,
 )
+from bm.domain.shared.errors import ValidationFailed
 
 router = APIRouter(prefix="/locations", tags=["locations"])
 
@@ -199,6 +201,60 @@ def list_placements_for_product(
                 "godam_name": path.godam_name,
             }
             for path in paths
+        ]
+    }
+
+
+@router.get("/for-products", responses={200: {"model": ProductLocationsOut}})
+def list_placements_for_products(
+    session: ReadSession,
+    ctx: Annotated[CurrentContext, Depends(require(Permission.CATALOG_READ))],
+    product_ids: Annotated[str, Query(min_length=1)],
+) -> dict[str, Any]:
+    """Batch placement lookup for Billing: comma-separated UUIDs in one query."""
+    parsed_ids: list[uuid.UUID] = []
+    seen: set[uuid.UUID] = set()
+    for raw in product_ids.split(","):
+        token = raw.strip()
+        if not token:
+            continue
+        try:
+            parsed = uuid.UUID(token)
+        except ValueError as exc:
+            raise ValidationFailed({"product_ids": f"Invalid UUID: {token}"}) from exc
+        if parsed not in seen:
+            seen.add(parsed)
+            parsed_ids.append(parsed)
+    if not parsed_ids:
+        raise ValidationFailed({"product_ids": "Provide at least one product id."})
+    if len(parsed_ids) > MAX_SHELF_ITEMS:
+        raise ValidationFailed(
+            {"product_ids": f"Request at most {MAX_SHELF_ITEMS} products at a time."}
+        )
+
+    grouped = LocationService(session).placements_for_products(ctx, parsed_ids)
+    return {
+        "items": [
+            {
+                "product_id": str(product_id),
+                "locations": [
+                    {
+                        "code": loc.code,
+                        "shelf_id": str(loc.shelf_id),
+                        "shelf_name": loc.shelf_name,
+                        "rack_id": str(loc.rack_id),
+                        "rack_name": loc.rack_name,
+                        "godam_id": str(loc.godam_id),
+                        "godam_name": loc.godam_name,
+                        "godam_sequence_no": loc.godam_sequence_no,
+                        "rack_sequence_no": loc.rack_sequence_no,
+                        "shelf_sequence_no": loc.shelf_sequence_no,
+                    }
+                    for loc in grouped[product_id]
+                ],
+            }
+            for product_id in parsed_ids
+            if product_id in grouped
         ]
     }
 
