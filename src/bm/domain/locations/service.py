@@ -1065,6 +1065,14 @@ class LocationService:
             before={"product_id": str(product_id), "location_id": str(location_id)},
         )
 
+    def require_shelf(self, ctx: AuthContext, location_id: uuid.UUID) -> LocationView:
+        """Public check that `location_id` exists in this business and is a shelf."""
+        ctx.require(Permission.CATALOG_READ)
+        view = self._require_location(ctx, location_id)
+        if view.kind != GRID_KIND:
+            raise ValidationFailed({"location_id": "Only a shelf can hold items."})
+        return view
+
     # --- internals ------------------------------------------------------------
 
     def _require_location(self, ctx: AuthContext, location_id: uuid.UUID) -> LocationView:

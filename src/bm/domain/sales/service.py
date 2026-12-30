@@ -630,8 +630,17 @@ class SalesService:
         if selection.mode == "existing":
             if selection.customer_id is None:
                 raise ValidationFailed({"customer.customer_id": "required for mode `existing`"})
-            if not self._customers.exists(ctx.business_id, selection.customer_id):
+            active = self._customers.active_status(ctx.business_id, selection.customer_id)
+            if active is None:
                 raise NotFound("That customer does not exist.")
+            if not active:
+                raise ValidationFailed(
+                    {
+                        "customer.customer_id": (
+                            "This customer has been archived and cannot be used for new sales."
+                        )
+                    }
+                )
             return selection.customer_id
 
         if is_credit:

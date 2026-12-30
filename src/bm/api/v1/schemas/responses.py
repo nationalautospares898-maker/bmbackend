@@ -345,6 +345,12 @@ class CancelOut(Out):
     status: str
 
 
+class PurgeOut(Out):
+    invoice_id: uuid.UUID
+    status: str
+    purged_at: datetime
+
+
 # --- credit -------------------------------------------------------------------
 
 
@@ -1265,6 +1271,30 @@ class ProductLocationGroupOut(Out):
 
 class ProductLocationsOut(Out):
     items: list[ProductLocationGroupOut]
+
+
+class ShelfItemCreatedOut(Out):
+    product_id: uuid.UUID
+    name: str
+    sku: str | None = None
+    unit_code: str
+    default_selling_price: MoneyStr
+    mrp: MoneyStr | None = None
+    stock_quantity: QuantityStr
+    reorder_level: QuantityStr | None = None
+    location_id: uuid.UUID
+    code: str = ""
+
+
+class CustomerDeleteStatusOut(Out):
+    customer_id: uuid.UUID
+    is_active: bool
+    can_delete: bool
+    invoice_count: int
+    payment_count: int
+    credit_note_count: int
+    draft_count: int
+    outstanding: MoneyStr
 
 
 class ProductImageOut(Out):

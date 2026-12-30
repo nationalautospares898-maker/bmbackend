@@ -19,6 +19,7 @@ from pydantic import Field
 
 from bm.api.deps import CurrentContext, ReadSession, WriteSession, require, require_any
 from bm.api.v1.schemas.common import MoneyStr, StrictModel
+from bm.api.v1.schemas.responses import CustomerDeleteStatusOut
 from bm.domain.auth.permissions import Permission
 from bm.domain.customers.service import CustomerService, CustomerView
 from bm.domain.shared.errors import ValidationFailed
@@ -210,6 +211,36 @@ def customer_ledger(
         "entries": CustomerService(session).ledger(ctx, customer_id, limit=limit),
         "as_of": _now(),
     }
+
+
+@router.get("/{customer_id}/delete-status", responses={200: {"model": CustomerDeleteStatusOut}})
+def customer_delete_status(
+    customer_id: uuid.UUID,
+    session: ReadSession,
+    ctx: Annotated[CurrentContext, Depends(require(Permission.CUSTOMER_MANAGE))],
+) -> dict[str, Any]:
+    """Report whether a customer has zero dependent records and may be deleted."""
+    st = CustomerService(session).deletion_status(ctx, customer_id)
+    return {
+        "customer_id": str(st.customer_id),
+        "is_active": st.is_active,
+        "can_delete": st.can_delete,
+        "invoice_count": st.invoice_count,
+        "payment_count": st.payment_count,
+        "credit_note_count": st.credit_note_count,
+        "draft_count": st.draft_count,
+        "outstanding": format(st.outstanding, "f"),
+    }
+
+
+@router.delete("/{customer_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_customer(
+    customer_id: uuid.UUID,
+    session: WriteSession,
+    ctx: Annotated[CurrentContext, Depends(require(Permission.CUSTOMER_MANAGE))],
+) -> None:
+    """Permanently delete a customer with no bills, payments, credit notes or drafts."""
+    CustomerService(session).delete(ctx, customer_id)
 
 
 @router.post("/{customer_id}:deactivate", status_code=status.HTTP_204_NO_CONTENT)

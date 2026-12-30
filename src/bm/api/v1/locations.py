@@ -29,22 +29,31 @@ a part that is already on the shelf is the same single fact, not a conflict.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import Field
 
-from bm.api.deps import CurrentContext, ReadSession, SettingsDep, WriteSession, require
-from bm.api.v1.schemas.common import StrictModel
+from bm.api.deps import (
+    CurrentContext,
+    IdempotencyKey,
+    ReadSession,
+    SettingsDep,
+    WriteSession,
+    require,
+)
+from bm.api.v1.schemas.common import MoneyStr, QuantityStr, StrictModel
 from bm.api.v1.schemas.responses import (
     LocationListOut,
     LocationOut,
     PlacedProductListOut,
     PlacementPathListOut,
     ProductLocationsOut,
+    ShelfItemCreatedOut,
 )
 from bm.domain.auth.permissions import Permission
 from bm.domain.catalog.images import ProductImageService, ProductImageSummary
+from bm.domain.locations.create_item import create_product_on_shelf
 from bm.domain.locations.service import (
     MAX_GRID_COORDINATE,
     MAX_NAME_LENGTH,
@@ -55,6 +64,7 @@ from bm.domain.locations.service import (
     PlacedProduct,
 )
 from bm.domain.shared.errors import ValidationFailed
+from bm.domain.sync.idempotency import IdempotencyService
 
 router = APIRouter(prefix="/locations", tags=["locations"])
 
@@ -97,6 +107,15 @@ class LocationNoteRequest(StrictModel):
 
 class PlacementRequest(StrictModel):
     product_id: uuid.UUID
+
+
+class ShelfCreateItemRequest(StrictModel):
+    name: str = Field(min_length=1, max_length=200)
+    default_selling_price: MoneyStr
+    mrp: MoneyStr | None = None
+    initial_quantity: QuantityStr
+    reorder_level: QuantityStr
+    unit_code: str | None = Field(default=None, max_length=16)
 
 
 def _location_dict(view: LocationView) -> dict[str, Any]:
@@ -431,6 +450,60 @@ def place_product(
     half-finished move leaves the part findable in both places rather than in neither.
     """
     LocationService(session).place(ctx, product_id=body.product_id, location_id=location_id)
+
+
+@router.post(
+    "/{location_id}/items:create",
+    status_code=status.HTTP_201_CREATED,
+    responses={201: {"model": ShelfItemCreatedOut}},
+)
+def create_item_on_shelf(
+    location_id: uuid.UUID,
+    body: ShelfCreateItemRequest,
+    session: WriteSession,
+    ctx: Annotated[CurrentContext, Depends(require(Permission.CATALOG_WRITE))],
+    idempotency_key: IdempotencyKey,
+) -> dict[str, Any]:
+    """Create a canonical product with initial stock and place it on this shelf."""
+    idempotency = IdempotencyService(session)
+    claim = idempotency.claim(
+        business_id=ctx.business_id,
+        endpoint="POST /locations/{location_id}/items:create",
+        key=idempotency_key,
+        body={"location_id": str(location_id), **body.model_dump(mode="json")},
+        user_id=ctx.user_id,
+        device_id=ctx.device_id,
+    )
+    if claim.replayed:
+        return cast("dict[str, Any]", claim.stored_body)
+
+    created = create_product_on_shelf(
+        session,
+        ctx,
+        location_id=location_id,
+        name=body.name,
+        default_selling_price=body.default_selling_price,
+        mrp=body.mrp,
+        initial_quantity=body.initial_quantity,
+        reorder_level=body.reorder_level,
+        unit_code=body.unit_code,
+    )
+    payload: dict[str, Any] = {
+        "product_id": str(created.product_id),
+        "name": created.name,
+        "sku": created.sku,
+        "unit_code": created.unit_code,
+        "default_selling_price": format(created.default_selling_price, "f"),
+        "mrp": format(created.mrp, "f") if created.mrp is not None else None,
+        "stock_quantity": format(created.stock_quantity, "f"),
+        "reorder_level": (
+            format(created.reorder_level, "f") if created.reorder_level is not None else None
+        ),
+        "location_id": str(created.location_id),
+        "code": created.code,
+    }
+    idempotency.store_response(claim, status_code=201, body=payload)
+    return payload
 
 
 @router.delete(

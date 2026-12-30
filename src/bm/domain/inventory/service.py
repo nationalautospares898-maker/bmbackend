@@ -250,6 +250,21 @@ class InventoryService:
         )
         return StockCheck(locked_quantities=locked, shortfalls=shortfalls)
 
+    def ensure_zero_balance(
+        self, ctx: AuthContext, *, branch_id: uuid.UUID, product_id: uuid.UUID
+    ) -> Decimal:
+        """Ensure an `inventory_balances` row exists (initialized to 0) without a movement.
+
+        Reuses `lock_and_check` so balance initialization stays inside `InventoryService`
+        and preserves `balance = Σ movements` (`0 = 0`) with no zero-delta ledger row.
+        """
+        check = self.lock_and_check(
+            business_id=ctx.business_id,
+            branch_id=branch_id,
+            required={product_id: ZERO},
+        )
+        return check.locked_quantities.get(product_id, ZERO)
+
     @staticmethod
     def assert_oversell_authorized(
         ctx: AuthContext,

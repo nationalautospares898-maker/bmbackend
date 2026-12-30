@@ -305,6 +305,13 @@ class Invoice(Base):
         ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
     )
     cancellation_reason: Mapped[str | None] = mapped_column(SHORT_TEXT, nullable=True)
+    #: Owner-controlled permanent removal from application views (migration 0034).
+    #: Physical DELETE stays revoked; only cancelled rows may carry `purged_at`.
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    purged_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT", name="fk_invoices__purged_by_user_id"),
+        nullable=True,
+    )
 
     draft_bill_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     created_by_user_id: Mapped[uuid.UUID] = mapped_column(
@@ -337,6 +344,10 @@ class Invoice(Base):
         CheckConstraint(
             "(status = 'cancelled') = (cancelled_at IS NOT NULL)",
             name="ck_invoices__cancel_fields",
+        ),
+        CheckConstraint(
+            "purged_at IS NULL OR status = 'cancelled'",
+            name="ck_invoices__purged_only_cancelled",
         ),
         CheckConstraint(
             "NOT oversell_override OR length(oversell_reason) >= 10",
@@ -448,6 +459,12 @@ Index(
     postgresql_where=text("status = 'open'"),
 )
 Index("ix_invoices__branch_issued", Invoice.branch_id, Invoice.issued_at.desc())
+Index(
+    "ix_invoices__purged_at",
+    Invoice.business_id,
+    Invoice.purged_at,
+    postgresql_where=text("purged_at IS NOT NULL"),
+)
 Index(
     "ix_invoices__customer_status",
     Invoice.customer_id,

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -38,6 +38,7 @@ from bm.domain.shared.context import AuthContext
 from bm.domain.shared.errors import (
     CancelWindowExpired,
     InvoiceAlreadyCancelled,
+    InvoiceNotEditable,
     NotFound,
     ValidationFailed,
 )
@@ -52,6 +53,12 @@ class CancellationResult:
     invoice_id: uuid.UUID
     credit_note_id: uuid.UUID | None
     movements_reversed: int
+
+
+@dataclass(frozen=True, slots=True)
+class PurgeResult:
+    invoice_id: uuid.UUID
+    purged_at: datetime
 
 
 class CancellationService:
@@ -182,3 +189,59 @@ class CancellationService:
             credit_note_id=credit_note_id,
             movements_reversed=len(created),
         )
+
+    def purge(self, ctx: AuthContext, invoice_id: uuid.UUID) -> PurgeResult:
+        """Permanently remove a cancelled bill from all application bill views.
+
+        Physical `DELETE` on `invoices` stays revoked from `bm_app`, and every FK to
+        `invoices.id` is `ON DELETE RESTRICT` to protect immutable financial history
+        (`stock_movements`, `payments`, `credit_notes`, `invoice_revisions`,
+        `audit_logs`). This sets `purged_at` so the bill disappears from Daily Bills,
+        Credit Bills, Canceled Bills and single-invoice reads while preserving the
+        underlying audit trail and ensuring the invoice number is never reused.
+        """
+        ctx.require(Permission.BILLING_SALE_CANCEL)
+
+        invoice = self._session.execute(
+            select(Invoice)
+            .where(Invoice.id == invoice_id, Invoice.business_id == ctx.business_id)
+            .with_for_update()
+        ).scalar_one_or_none()
+        if invoice is None:
+            raise NotFound("That bill does not exist.")
+        if str(invoice.status) != "cancelled":
+            raise InvoiceNotEditable(
+                "Cancel this bill first. Only cancelled bills can be permanently removed."
+            )
+        if invoice.purged_at is not None:
+            return PurgeResult(invoice_id=invoice_id, purged_at=invoice.purged_at)
+
+        now = self._clock.now()
+        self._session.execute(
+            text(
+                "UPDATE invoices"
+                "   SET purged_at = :now,"
+                "       purged_by_user_id = :user_id,"
+                "       updated_at = now()"
+                " WHERE id = :id"
+            ),
+            {"now": now, "user_id": ctx.user_id, "id": invoice_id},
+        )
+        audit.record_for(
+            self._session,
+            ctx,
+            action=AuditAction.INVOICE_PURGED,
+            entity_type="invoice",
+            entity_id=invoice_id,
+            reason=invoice.cancellation_reason,
+            before={
+                "status": "cancelled",
+                "purged_at": None,
+            },
+            after={
+                "status": "cancelled",
+                "purged_at": now.isoformat(),
+                "internal_reference_retained": invoice.invoice_number,
+            },
+        )
+        return PurgeResult(invoice_id=invoice_id, purged_at=now)

@@ -82,6 +82,9 @@ class AuditAction(StrEnum):
     # sales
     SALE_FINALIZED = "sale.finalized"
     INVOICE_CANCELLED = "invoice.cancelled"
+    #: Owner-controlled permanent removal of a cancelled bill from app views (migration
+    #: 0034). Underlying accounting rows and the internal reference remain immutable.
+    INVOICE_PURGED = "invoice.purged"
     #: An in-place edit of a finalised bill (owner Decision A, 2026-11-07). The audit row
     #: carries the reason and the before/after totals; the full before-state is in
     #: `invoice_revisions`.
@@ -102,6 +105,7 @@ class AuditAction(StrEnum):
     CUSTOMER_CREATED = "customer.created"
     CUSTOMER_UPDATED = "customer.updated"
     CUSTOMER_DEACTIVATED = "customer.deactivated"
+    CUSTOMER_DELETED = "customer.deleted"
 
     # mechanics (reference data, not a financial record — see models/mechanics.py)
     MECHANIC_CREATED = "mechanic.created"

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import func, insert, select, text, update
+from sqlalchemy import delete, func, insert, select, text, update
 from sqlalchemy.orm import Session
 
 from bm.domain.audit import service as audit
@@ -73,6 +73,18 @@ class UpsertResult:
     customer: CustomerView
     created: bool
     warnings: list[dict[str, object]] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerDeletionStatus:
+    customer_id: uuid.UUID
+    is_active: bool
+    can_delete: bool
+    invoice_count: int
+    payment_count: int
+    credit_note_count: int
+    draft_count: int
+    outstanding: Decimal
 
 
 class CustomerService:
@@ -267,6 +279,14 @@ class CustomerService:
             ).scalar_one()
             > 0
         )
+
+    def active_status(self, business_id: uuid.UUID, customer_id: uuid.UUID) -> bool | None:
+        """`True` if active, `False` if archived/deactivated, `None` if absent."""
+        return self._session.execute(
+            select(Customer.is_active).where(
+                Customer.id == customer_id, Customer.business_id == business_id
+            )
+        ).scalar_one_or_none()
 
     def name_of(self, business_id: uuid.UUID, customer_id: uuid.UUID) -> str | None:
         return self._session.execute(
@@ -522,6 +542,113 @@ class CustomerService:
                 business_id=ctx.business_id,
                 vehicle_number=vehicle_number.strip(),
                 normalized_vehicle_number=normalized,
+            )
+        )
+
+    def deletion_status(self, ctx: AuthContext, customer_id: uuid.UUID) -> CustomerDeletionStatus:
+        """Check whether a customer can be permanently deleted without losing history."""
+        ctx.require(Permission.CUSTOMER_MANAGE)
+        row = self._session.execute(
+            select(Customer.id, Customer.is_active).where(
+                Customer.id == customer_id, Customer.business_id == ctx.business_id
+            )
+        ).first()
+        if row is None:
+            raise NotFound("That customer does not exist.")
+        return self._count_dependencies(ctx.business_id, customer_id, is_active=bool(row.is_active))
+
+    def _count_dependencies(
+        self, business_id: uuid.UUID, customer_id: uuid.UUID, *, is_active: bool
+    ) -> CustomerDeletionStatus:
+        counts = self._session.execute(
+            text(
+                """
+                SELECT
+                  (SELECT count(*) FROM invoices
+                    WHERE business_id = :business_id AND customer_id = :customer_id) AS invoices,
+                  (SELECT count(*) FROM payments
+                    WHERE business_id = :business_id AND customer_id = :customer_id) AS payments,
+                  (SELECT count(*) FROM credit_notes
+                    WHERE business_id = :business_id AND customer_id = :customer_id) AS credit_notes,
+                  (SELECT count(*) FROM draft_bills
+                    WHERE business_id = :business_id AND customer_id = :customer_id) AS drafts,
+                  (SELECT coalesce(sum(total - amount_paid), 0)::numeric(14,2)
+                     FROM invoices
+                    WHERE business_id = :business_id
+                      AND customer_id = :customer_id
+                      AND is_credit
+                      AND status <> 'cancelled'
+                      AND payment_status IN ('unpaid', 'partially_paid')) AS outstanding
+                """
+            ),
+            {"business_id": business_id, "customer_id": customer_id},
+        ).one()
+        invoice_count = int(counts.invoices)
+        payment_count = int(counts.payments)
+        credit_note_count = int(counts.credit_notes)
+        draft_count = int(counts.drafts)
+        can_delete = (
+            invoice_count == 0
+            and payment_count == 0
+            and credit_note_count == 0
+            and draft_count == 0
+        )
+        return CustomerDeletionStatus(
+            customer_id=customer_id,
+            is_active=is_active,
+            can_delete=can_delete,
+            invoice_count=invoice_count,
+            payment_count=payment_count,
+            credit_note_count=credit_note_count,
+            draft_count=draft_count,
+            outstanding=counts.outstanding,
+        )
+
+    def delete(self, ctx: AuthContext, customer_id: uuid.UUID) -> None:
+        """Permanently delete a customer only when zero financial/draft records exist.
+
+        Locks the customer row `FOR UPDATE` so a concurrent sale cannot race past the
+        dependency check. Customers with historical invoices, payments, credit notes, or
+        drafts must be archived via `deactivate` instead so accounting history and debt
+        stay intact.
+        """
+        ctx.require(Permission.CUSTOMER_MANAGE)
+        row = self._session.execute(
+            select(Customer.id, Customer.name, Customer.is_active)
+            .where(Customer.id == customer_id, Customer.business_id == ctx.business_id)
+            .with_for_update()
+        ).first()
+        if row is None:
+            raise NotFound("That customer does not exist.")
+
+        status = self._count_dependencies(
+            ctx.business_id, customer_id, is_active=bool(row.is_active)
+        )
+        if not status.can_delete:
+            raise ValidationFailed(
+                {
+                    "customer_id": (
+                        "This customer has linked bills, payments or drafts and cannot be "
+                        "permanently deleted. Archive them instead so history and balances stay intact."
+                    ),
+                },
+                message=(
+                    "This customer has linked bills, payments or drafts and cannot be "
+                    "permanently deleted. Archive them instead."
+                ),
+            )
+
+        audit.record_for(
+            self._session,
+            ctx,
+            action=AuditAction.CUSTOMER_DELETED,
+            entity_type="customer",
+            entity_id=customer_id,
+            before={"name": row.name, "is_active": bool(row.is_active)},
+        )
+        self._session.execute(
+            delete(Customer).where(
+                Customer.id == customer_id, Customer.business_id == ctx.business_id
             )
         )
 

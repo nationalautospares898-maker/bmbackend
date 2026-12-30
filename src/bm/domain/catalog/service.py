@@ -417,9 +417,37 @@ class CatalogService:
             raise NotFound("That product does not exist.")
 
         values: dict[str, object] = {}
-        if name is not None and name.strip():
-            values["name"] = name.strip()
-            values["normalized_name"] = normalize_name(name)
+        if name is not None:
+            clean_name = name.strip()
+            if not clean_name:
+                raise ValidationFailed({"name": "A product needs a name."})
+            normalized_new = normalize_name(clean_name)
+            if normalized_new != normalize_name(before.name):
+                duplicates = [
+                    (pid, pname, active)
+                    for pid, pname, active in self._repo.find_by_normalized_name(
+                        ctx.business_id,
+                        normalized_new,
+                        recovery_days=self.recovery_days(ctx),
+                    )
+                    if pid != product_id
+                ]
+                if duplicates:
+                    other_name, is_active = duplicates[0][1], duplicates[0][2]
+                    if is_active:
+                        raise ValidationFailed(
+                            {"name": f"Another item is already called {other_name!r}."}
+                        )
+                    raise ValidationFailed(
+                        {
+                            "name": (
+                                f"A deleted item is already called {other_name!r}. "
+                                "Restore it from Deleted items instead of creating a duplicate name."
+                            )
+                        }
+                    )
+            values["name"] = clean_name
+            values["normalized_name"] = normalized_new
         if sku is not None:
             values["sku"] = sku.strip() or None
             values["normalized_sku"] = normalize_sku(sku)

@@ -42,6 +42,7 @@ from bm.api.v1.schemas.responses import (
     InvoiceOut,
     InvoiceRevisionsOut,
     PrintPayloadOut,
+    PurgeOut,
 )
 from bm.api.v1.serialize import invoice_dict
 from bm.domain.auth.permissions import Permission
@@ -247,6 +248,42 @@ def cancel_invoice(
         "movements_reversed": result.movements_reversed,
         "status": "cancelled",
     }
+
+
+@router.post("/{invoice_id}:purge", responses={200: {"model": PurgeOut}})
+def purge_cancelled_invoice(
+    invoice_id: uuid.UUID,
+    session: WriteSession,
+    clock: ClockDep,
+    ctx: Annotated[CurrentContext, Depends(require(Permission.BILLING_SALE_CANCEL))],
+    idempotency_key: IdempotencyKey,
+) -> dict[str, Any]:
+    """Permanently remove a cancelled bill from all application bill views.
+
+    Physical `DELETE` stays revoked on `invoices` and every FK remains `ON DELETE
+    RESTRICT` to protect immutable financial history; this sets `purged_at` instead
+    and keeps the internal reference from ever being reused.
+    """
+    idempotency = IdempotencyService(session)
+    claim = idempotency.claim(
+        business_id=ctx.business_id,
+        endpoint="POST /invoices/{invoice_id}:purge",
+        key=idempotency_key,
+        body={"invoice_id": str(invoice_id)},
+        user_id=ctx.user_id,
+        device_id=ctx.device_id,
+    )
+    if claim.replayed:
+        return cast("dict[str, Any]", claim.stored_body)
+
+    result = CancellationService(session, clock).purge(ctx, invoice_id)
+    payload = {
+        "invoice_id": str(result.invoice_id),
+        "status": "purged",
+        "purged_at": result.purged_at.isoformat(),
+    }
+    idempotency.store_response(claim, status_code=200, body=payload)
+    return payload
 
 
 @router.post("/{invoice_id}:amend", responses={200: {"model": AmendOut}})

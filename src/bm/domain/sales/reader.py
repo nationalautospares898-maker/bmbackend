@@ -151,7 +151,11 @@ class InvoiceReader:
         """
         ctx_business_id = business_id
         invoice = self._session.execute(
-            select(Invoice).where(Invoice.id == invoice_id, Invoice.business_id == ctx_business_id)
+            select(Invoice).where(
+                Invoice.id == invoice_id,
+                Invoice.business_id == ctx_business_id,
+                Invoice.purged_at.is_(None),
+            )
         ).scalar_one_or_none()
         if invoice is None:
             # A cross-tenant id is indistinguishable from an absent one (§4.1).
@@ -281,6 +285,7 @@ class InvoiceReader:
               FROM invoices i
               JOIN counters c ON c.id = i.counter_id
              WHERE i.business_id = :business_id
+               AND i.purged_at IS NULL
         """
         params: dict[str, Any] = {
             "business_id": ctx.business_id,
