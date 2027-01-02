@@ -405,6 +405,198 @@ def test_cancel_credit_bills_unpaid_partial_full_and_multi_bill(
     )
 
 
+def test_owner_cancels_old_and_edited_credit_bills_idempotently(
+    api_client: TestClient,
+    headers: dict[str, str],
+    migration_session: Session,
+    tenant: Tenant,
+) -> None:
+    """Owner may cancel old (> 24h) credit bills across every payment state, including
+    previously edited/amended multi-product bills, restoring exact net stock once."""
+    p_down = _create_stocked_item(api_client, headers, name="Edit Down Part", stock_qty="20")
+    p_up = _create_stocked_item(api_client, headers, name="Edit Up Part", stock_qty="20")
+    p_drop = _create_stocked_item(api_client, headers, name="Edit Drop Part", stock_qty="20")
+
+    def _stock(pid: str) -> Decimal:
+        rows = api_client.get("/api/v1/inventory/balances", headers=headers).json()["items"]
+        return D(next(r["quantity"] for r in rows if r["product_id"] == pid))
+
+    cust_id = str(uuid.uuid4())
+    # Multi-product credit bill: down=5, up=1, drop=2 (total = 8 * 500 = 4000).
+    sale = api_client.post(
+        "/api/v1/sales:finalize",
+        headers={**headers, **_key()},
+        json={
+            "counter_id": str(tenant.counter_id),
+            "sale_type": "credit",
+            "lines": [
+                {
+                    "product_id": p_down,
+                    "quantity": "5.000",
+                    "unit_price": "500.0000",
+                    "price_source": "catalog",
+                },
+                {
+                    "product_id": p_up,
+                    "quantity": "1.000",
+                    "unit_price": "500.0000",
+                    "price_source": "catalog",
+                },
+                {
+                    "product_id": p_drop,
+                    "quantity": "2.000",
+                    "unit_price": "500.0000",
+                    "price_source": "catalog",
+                },
+            ],
+            "customer": {"mode": "new", "customer_id": cust_id, "name": "Old Credit Motors"},
+            "client_computed_total": "4000.00",
+        },
+    )
+    assert sale.status_code == 201, sale.text
+    inv = sale.json()["invoice"]
+    inv_id = inv["id"]
+
+    # Edit bill in place: down 5->2, up 1->3, drop removed (total = 5 * 500 = 2500).
+    amend = api_client.post(
+        f"/api/v1/invoices/{inv_id}:amend",
+        headers={**headers, **_key()},
+        json={
+            "expected_version": 1,
+            "reason": "adjusted quantities for customer",
+            "lines": [
+                {"product_id": p_down, "quantity": "2.000", "unit_price": "500.0000"},
+                {"product_id": p_up, "quantity": "3.000", "unit_price": "500.0000"},
+            ],
+        },
+    )
+    assert amend.status_code == 200, amend.text
+    assert _stock(p_down) == D("18.000")
+    assert _stock(p_up) == D("17.000")
+    assert _stock(p_drop) == D("20.000")
+
+    # Record partial payment (1000 of 2500).
+    pay = api_client.post(
+        "/api/v1/payments",
+        headers={**headers, **_key()},
+        json={
+            "customer_id": cust_id,
+            "amount": "1000.00",
+            "method": "cash",
+            "allocation": {
+                "strategy": "invoice_specific",
+                "allocations": [{"invoice_id": inv_id, "amount": "1000.00"}],
+            },
+        },
+    )
+    assert pay.status_code == 200, pay.text
+
+    # Back-date issued_at to 45 days ago using migration_session (tests old-bill path).
+    migration_session.execute(
+        text("UPDATE invoices SET issued_at = now() - interval '45 days' WHERE id = :id"),
+        {"id": inv_id},
+    )
+    migration_session.commit()
+
+    # Non-owner manager with billing.sale.cancel is STILL blocked by 24h window.
+    mgr = create_user(migration_session, tenant, username="mgr-old-cancel", role=SystemRole.MANAGER)
+    migration_session.commit()
+    mgr_token = api_client.post(
+        "/api/v1/auth/login",
+        json={
+            "username": mgr.username,
+            "password": mgr.password,
+            "device": {"id": str(mgr.device_id), "label": "Mgr PC"},
+        },
+    ).json()["access_token"]
+    mgr_headers = {
+        "Authorization": f"Bearer {mgr_token}",
+        "X-Device-Id": str(mgr.device_id),
+        "X-Counter-Id": str(tenant.counter_id),
+    }
+    blocked = api_client.post(
+        f"/api/v1/invoices/{inv_id}:cancel",
+        headers={**mgr_headers, **_key()},
+        json={"reason": "Owner cancelled bill from Credit Bills"},
+    )
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["error"]["code"] == "CANCEL_WINDOW_EXPIRED"
+
+    # Owner cancels the 45-day-old edited, partially-paid credit bill cleanly.
+    idem = str(uuid.uuid4())
+    reason = "Owner cancelled bill from Credit Bills"
+    cancel_resp = api_client.post(
+        f"/api/v1/invoices/{inv_id}:cancel",
+        headers={**headers, "Idempotency-Key": idem},
+        json={"reason": reason},
+    )
+    assert cancel_resp.status_code == 200, cancel_resp.text
+    body = cancel_resp.json()
+    assert body["status"] == "cancelled"
+    assert body["credit_note_id"] is not None
+    # Net stock restored EXACTLY to pre-sale 20 for all 3 products (never over-restored!).
+    assert _stock(p_down) == D("20.000")
+    assert _stock(p_up) == D("20.000")
+    assert _stock(p_drop) == D("20.000")
+
+    # Idempotency replay returns the exact same 200 response with zero duplicate writes.
+    replay = api_client.post(
+        f"/api/v1/invoices/{inv_id}:cancel",
+        headers={**headers, "Idempotency-Key": idem},
+        json={"reason": reason},
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == body
+    assert _stock(p_down) == D("20.000")
+
+    # New Idempotency-Key on already-cancelled bill returns 409 INVOICE_ALREADY_CANCELLED.
+    second = api_client.post(
+        f"/api/v1/invoices/{inv_id}:cancel",
+        headers={**headers, **_key()},
+        json={"reason": reason},
+    )
+    assert second.status_code == 409, second.text
+    assert second.json()["error"]["code"] == "INVOICE_ALREADY_CANCELLED"
+
+    # Exactly 1 credit note, 1 cancellation audit row, revision history preserved, payment kept.
+    assert (
+        migration_session.execute(
+            text("SELECT count(*) FROM credit_notes WHERE original_invoice_id = :id"),
+            {"id": inv_id},
+        ).scalar_one()
+        == 1
+    )
+    assert (
+        migration_session.execute(
+            text(
+                "SELECT count(*) FROM audit_logs"
+                " WHERE entity_id = :id AND action = 'invoice.cancelled' AND reason = :r"
+            ),
+            {"id": inv_id, "r": reason},
+        ).scalar_one()
+        == 1
+    )
+    assert (
+        migration_session.execute(
+            text("SELECT count(*) FROM invoice_revisions WHERE invoice_id = :id"),
+            {"id": inv_id},
+        ).scalar_one()
+        == 1
+    )
+    payments = api_client.get(
+        "/api/v1/payments", headers=headers, params={"customer_id": cust_id}
+    ).json()["items"]
+    assert len(payments) == 1
+    cc = api_client.get(
+        "/api/v1/credit/customers", headers=headers, params={"include_settled": True}
+    ).json()["items"]
+    assert not any(r["customer"]["id"] == cust_id for r in cc)
+    cancelled = api_client.get(
+        "/api/v1/invoices", headers=headers, params={"status": "cancelled"}
+    ).json()["items"]
+    assert any(r["id"] == inv_id and r["cancellation_reason"] == reason for r in cancelled)
+
+
 # --- 3. Customer deletion & archival restrictions -----------------------------
 
 

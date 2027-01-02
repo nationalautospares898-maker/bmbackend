@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from bm.domain.audit import service as audit
 from bm.domain.audit.service import AuditAction
-from bm.domain.auth.permissions import Permission
+from bm.domain.auth.permissions import Permission, SystemRole
 from bm.domain.credit.service import CreditService
 from bm.domain.inventory.service import InventoryService, MovementRequest
 from bm.domain.settings.defaults import SettingKey
@@ -89,9 +89,12 @@ class CancellationService:
             self._settings.get(ctx.business_id, ctx.branch_id, SettingKey.SALES_CANCEL_WINDOW_HOURS)
         )
         now = self._clock.now()
-        if now - invoice.issued_at > timedelta(hours=window_hours):
-            # Outside the window a return is the right instrument: it is a separate,
-            # dated event rather than a rewrite of an old day's takings.
+        # OD-10 option (b): the owner may cancel a bill of any age (fully audited,
+        # stock reversed, credit note issued, invoice number retained). Non-owner staff
+        # stay bounded by `sales.cancel_window_hours` to protect threat T-1.
+        if ctx.role != str(SystemRole.OWNER) and now - invoice.issued_at > timedelta(
+            hours=window_hours
+        ):
             raise CancelWindowExpired(
                 details={
                     "window_hours": window_hours,
@@ -99,15 +102,18 @@ class CancellationService:
                 }
             )
 
-        # Reverse what actually moved, read from the ledger rather than recomputed from
-        # the invoice items — a partial return may already have put some back.
+        # Reverse the **net** stock still out on this invoice, read from the ledger.
+        # Including `sale_cancellation` alongside `sale` handles amended invoices
+        # (where `InvoiceAmendService` records quantity increases as `sale` and
+        # decreases as `sale_cancellation` against `source_type='invoice'`) so
+        # cancelling an edited bill never over-restores stock.
         sale_movements = self._session.execute(
             text(
                 """
                 SELECT product_id, sum(-quantity_delta) AS sold
                   FROM stock_movements
                  WHERE source_type = 'invoice' AND source_id = :invoice_id
-                   AND reason = 'sale'
+                   AND reason IN ('sale', 'sale_cancellation')
                  GROUP BY product_id
                 HAVING sum(-quantity_delta) > 0
                 """

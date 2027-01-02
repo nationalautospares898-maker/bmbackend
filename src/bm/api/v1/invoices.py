@@ -241,13 +241,27 @@ def cancel_invoice(
 ) -> dict[str, Any]:
     """Reverses stock exactly, issues a full-value credit note for a credit sale,
     **retains** the internal reference and keeps the record listed."""
+    idempotency = IdempotencyService(session)
+    claim = idempotency.claim(
+        business_id=ctx.business_id,
+        endpoint="POST /invoices/{invoice_id}:cancel",
+        key=idempotency_key,
+        body={"invoice_id": str(invoice_id), "reason": body.reason},
+        user_id=ctx.user_id,
+        device_id=ctx.device_id,
+    )
+    if claim.replayed:
+        return cast("dict[str, Any]", claim.stored_body)
+
     result = CancellationService(session, clock).cancel(ctx, invoice_id, reason=body.reason)
-    return {
+    payload: dict[str, Any] = {
         "invoice_id": str(result.invoice_id),
         "credit_note_id": str(result.credit_note_id) if result.credit_note_id else None,
         "movements_reversed": result.movements_reversed,
         "status": "cancelled",
     }
+    idempotency.store_response(claim, status_code=200, body=payload)
+    return payload
 
 
 @router.post("/{invoice_id}:purge", responses={200: {"model": PurgeOut}})

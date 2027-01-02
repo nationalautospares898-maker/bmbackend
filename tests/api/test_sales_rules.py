@@ -412,14 +412,10 @@ def test_a_bill_outside_the_cancellation_window_must_be_returned_instead(
     stocked: str,
     migration_session: Session,
 ) -> None:
-    """The rule that keeps an old day's takings intact.
-
-    Outside the window a **return** is the right instrument: it is a separate, dated
-    event rather than a rewrite of a day that has already been reconciled. The clock is
-    advanced rather than the invoice back-dated, so the window arithmetic is what is
-    under test.
-    """
+    """OD-10 option (b): non-owner staff stay bounded by `sales.cancel_window_hours`,
+    while the owner may cancel a bill of any age with full audit & stock reversal."""
     invoice = _sale(api_client, headers, tenant, stocked)
+    manager = create_user(migration_session, tenant, username="mgr-window", role=SystemRole.MANAGER)
     migration_session.commit()
 
     window = int(
@@ -437,9 +433,18 @@ def test_a_bill_outside_the_cancellation_window_must_be_returned_instead(
 
     with pytest.raises(CancelWindowExpired) as caught:
         service.cancel(
-            _ctx(tenant, owner), uuid.UUID(invoice["id"]), reason="far too late to cancel"
+            _ctx(tenant, manager, SystemRole.MANAGER),
+            uuid.UUID(invoice["id"]),
+            reason="manager far too late to cancel",
         )
     assert "window_hours" in caught.value.details
+
+    result = service.cancel(
+        _ctx(tenant, owner, SystemRole.OWNER),
+        uuid.UUID(invoice["id"]),
+        reason="owner cancelling old bill",
+    )
+    assert result.movements_reversed == 1
 
 
 def test_cancelling_requires_the_cancel_permission(
